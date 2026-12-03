@@ -724,6 +724,14 @@ function countDistinctVerticalRows(sortedPosts: readonly DetectedPost[]): number
   return rows;
 }
 
+function hasVerticalDistribution(sortedPosts: readonly DetectedPost[]): boolean {
+  const distinctRows = countDistinctVerticalRows(sortedPosts);
+  return (
+    distinctRows >= 2 &&
+    distinctRows >= Math.ceil(sortedPosts.length * MIN_ROW_PROGRESSION_RATIO)
+  );
+}
+
 function scoreCardGroup(
   elements: readonly Element[],
   containerWidth: number,
@@ -753,11 +761,7 @@ function scoreCardGroup(
   }
 
   const sorted = sortPostsByTop(valid);
-  const distinctRows = countDistinctVerticalRows(sorted);
-  if (
-    distinctRows < 2 ||
-    distinctRows < Math.ceil(sorted.length * MIN_ROW_PROGRESSION_RATIO)
-  ) {
+  if (!hasVerticalDistribution(sorted)) {
     return null;
   }
 
@@ -892,6 +896,40 @@ function finalizePostCandidates(
   return sortPostsByTop(posts);
 }
 
+function evaluateCandidateElements(
+  elements: Iterable<Element>,
+  win: Window,
+  scrollContainer: Element | null,
+  topOffset: number,
+  adapter: SiteAdapter | null,
+): DetectedPost[] {
+  const measuredByElement = new Map<Element, DetectedPost>();
+  const validElements: Element[] = [];
+
+  for (const el of elements) {
+    if (scrollContainer !== null && !scrollContainer.contains(el)) {
+      continue;
+    }
+    if (!matchesAdapterFilters(el, adapter)) {
+      continue;
+    }
+
+    const measured = measureValidCandidate(
+      el,
+      win,
+      MIN_POST_WIDTH,
+      MIN_POST_HEIGHT,
+      topOffset,
+    );
+    if (measured !== null) {
+      measuredByElement.set(el, measured);
+      validElements.push(el);
+    }
+  }
+
+  return finalizePostCandidates(validElements, measuredByElement);
+}
+
 /**
  * Queries the current DOM for top-level visible posts, prioritizing site-specific
  * adapters before falling back to semantic articles and repeating-card lists.
@@ -909,72 +947,49 @@ export function detectPosts(
 
   if (adapter !== null) {
     for (const selector of adapter.postSelectors) {
-      const rawMatches = doc.querySelectorAll(selector);
-      const measuredByElement = new Map<Element, DetectedPost>();
-      const validElements: Element[] = [];
-
-      for (const el of rawMatches) {
-        if (scrollContainer !== null && !scrollContainer.contains(el)) {
-          continue;
-        }
-        if (!matchesAdapterFilters(el, adapter)) {
-          continue;
-        }
-
-        const measured = measureValidCandidate(
-          el,
-          win,
-          MIN_POST_WIDTH,
-          MIN_POST_HEIGHT,
-          topOffset,
-        );
-        if (measured !== null) {
-          measuredByElement.set(el, measured);
-          validElements.push(el);
-        }
-      }
-
-      const adapterPosts = finalizePostCandidates(
-        validElements,
-        measuredByElement,
+      const adapterPosts = evaluateCandidateElements(
+        doc.querySelectorAll(selector),
+        win,
+        scrollContainer,
+        topOffset,
+        adapter,
       );
-      if (adapterPosts.length >= 2) {
+      if (adapterPosts.length >= 2 && hasVerticalDistribution(adapterPosts)) {
         return adapterPosts;
       }
       if (adapterPosts.length === 1 && singleFallback === null) {
         singleFallback = adapterPosts;
       }
     }
-  }
 
-  const rawSemantic = doc.querySelectorAll("article, [role='article']");
-  const measuredByElement = new Map<Element, DetectedPost>();
-  const validSemanticElements: Element[] = [];
-
-  for (const el of rawSemantic) {
-    if (scrollContainer !== null && !scrollContainer.contains(el)) {
-      continue;
-    }
-    if (!matchesAdapterFilters(el, adapter)) {
-      continue;
-    }
-
-    const measured = measureValidCandidate(
-      el,
-      win,
-      MIN_POST_WIDTH,
-      MIN_POST_HEIGHT,
-      topOffset,
-    );
-    if (measured !== null) {
-      measuredByElement.set(el, measured);
-      validSemanticElements.push(el);
+    if (adapter.collectExtraCandidates !== undefined) {
+      for (const candidateGroup of adapter.collectExtraCandidates(
+        doc,
+        scrollContainer,
+      )) {
+        const extraPosts = evaluateCandidateElements(
+          candidateGroup,
+          win,
+          scrollContainer,
+          topOffset,
+          adapter,
+        );
+        if (extraPosts.length >= 2 && hasVerticalDistribution(extraPosts)) {
+          return extraPosts;
+        }
+        if (extraPosts.length === 1 && singleFallback === null) {
+          singleFallback = extraPosts;
+        }
+      }
     }
   }
 
-  const sortedSemantic = finalizePostCandidates(
-    validSemanticElements,
-    measuredByElement,
+  const sortedSemantic = evaluateCandidateElements(
+    doc.querySelectorAll("article, [role='article']"),
+    win,
+    scrollContainer,
+    topOffset,
+    adapter,
   );
   if (sortedSemantic.length >= 2) {
     return sortedSemantic;
