@@ -176,6 +176,11 @@ export function detectScrollContainer(
       ? getEffectiveOverflowY(win.getComputedStyle(doc.body))
       : "";
 
+  // Body only establishes its own scroll container when html has non-visible overflow.
+  const canBodyBeScrollContainer =
+    LOCKED_OVERFLOW_VALUES.has(docOverflowY) ||
+    SCROLLABLE_OVERFLOW_VALUES.has(docOverflowY);
+
   const isWindowLocked =
     LOCKED_OVERFLOW_VALUES.has(docOverflowY) ||
     (LOCKED_OVERFLOW_VALUES.has(bodyOverflowY) &&
@@ -206,7 +211,7 @@ export function detectScrollContainer(
   } | null => {
     if (
       el === doc.documentElement ||
-      el === doc.body ||
+      (el === doc.body && !canBodyBeScrollContainer) ||
       isHiddenOrDetached(el) ||
       shouldSkipSubtree(el)
     ) {
@@ -262,6 +267,10 @@ export function detectScrollContainer(
     candidates.add(el);
   }
 
+  if (canBodyBeScrollContainer && doc.body !== null) {
+    candidates.add(doc.body);
+  }
+
   if (!isWindowScrollable && doc.body !== null) {
     const queue: Element[] = [...doc.body.children];
     let checkedCount = 0;
@@ -301,7 +310,8 @@ export function detectScrollContainer(
       tag === "main" ||
       role === "main" ||
       role === "feed" ||
-      el.querySelector("main, [role='main'], [role='feed']") !== null;
+      (el !== doc.body &&
+        el.querySelector("main, [role='main'], [role='feed']") !== null);
 
     const score =
       (el.scrollTop > 0 ? 2_000_000 : 0) +
