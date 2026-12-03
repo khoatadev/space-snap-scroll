@@ -272,11 +272,27 @@ describe("guard: repeat throttle", () => {
   });
 });
 
-describe("content index: Space and Shift+Space half-viewport scroll smoke tests", () => {
+describe("content index: Space and Shift+Space half-viewport fallback scroll smoke tests", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
+    Object.defineProperty(window, "innerWidth", {
+      value: 1280,
+      configurable: true,
+    });
     Object.defineProperty(window, "innerHeight", {
       value: 800,
+      configurable: true,
+    });
+    Object.defineProperty(window, "scrollY", {
+      value: 0,
+      configurable: true,
+    });
+    Object.defineProperty(window, "scrollX", {
+      value: 0,
+      configurable: true,
+    });
+    Object.defineProperty(document.documentElement, "scrollHeight", {
+      value: 2000,
       configurable: true,
     });
   });
@@ -286,8 +302,8 @@ describe("content index: Space and Shift+Space half-viewport scroll smoke tests"
   });
 
   it("scrolls down and up 50% viewport smoothly, prevents default on throttled repeats, and ignores focused inputs", () => {
-    const scrollBySpy = vi
-      .spyOn(window, "scrollBy")
+    const scrollToSpy = vi
+      .spyOn(window, "scrollTo")
       .mockImplementation(() => {});
 
     let currentTime = 1000;
@@ -300,7 +316,7 @@ describe("content index: Space and Shift+Space half-viewport scroll smoke tests"
     const downEvent = createSpaceEvent();
     handler(downEvent);
     expect(downEvent.defaultPrevented).toBe(true);
-    expect(scrollBySpy).toHaveBeenNthCalledWith(1, {
+    expect(scrollToSpy).toHaveBeenNthCalledWith(1, {
       top: 400,
       left: 0,
       behavior: "smooth",
@@ -310,14 +326,14 @@ describe("content index: Space and Shift+Space half-viewport scroll smoke tests"
     const throttledRepeat = createSpaceEvent({ repeat: true });
     handler(throttledRepeat);
     expect(throttledRepeat.defaultPrevented).toBe(true);
-    expect(scrollBySpy).toHaveBeenCalledTimes(1);
+    expect(scrollToSpy).toHaveBeenCalledTimes(1);
 
     currentTime = 1250;
     const allowedRepeat = createSpaceEvent({ repeat: true, shiftKey: true });
     handler(allowedRepeat);
     expect(allowedRepeat.defaultPrevented).toBe(true);
-    expect(scrollBySpy).toHaveBeenNthCalledWith(2, {
-      top: -400,
+    expect(scrollToSpy).toHaveBeenNthCalledWith(2, {
+      top: 0,
       left: 0,
       behavior: "smooth",
     });
@@ -330,25 +346,25 @@ describe("content index: Space and Shift+Space half-viewport scroll smoke tests"
     input.dispatchEvent(inputSpaceEvent);
     handler(inputSpaceEvent);
     expect(inputSpaceEvent.defaultPrevented).toBe(false);
-    expect(scrollBySpy).toHaveBeenCalledTimes(2);
+    expect(scrollToSpy).toHaveBeenCalledTimes(2);
   });
 
   it("attaches and detaches window keydown listener cleanly", () => {
-    const scrollBySpy = vi
-      .spyOn(window, "scrollBy")
+    const scrollToSpy = vi
+      .spyOn(window, "scrollTo")
       .mockImplementation(() => {});
     const detach = attachSpaceScrollListener(window, document);
 
     const firstEvent = createSpaceEvent();
     window.dispatchEvent(firstEvent);
     expect(firstEvent.defaultPrevented).toBe(true);
-    expect(scrollBySpy).toHaveBeenCalledTimes(1);
+    expect(scrollToSpy).toHaveBeenCalledTimes(1);
 
     detach();
 
     const afterDetachEvent = createSpaceEvent();
     window.dispatchEvent(afterDetachEvent);
     expect(afterDetachEvent.defaultPrevented).toBe(false);
-    expect(scrollBySpy).toHaveBeenCalledTimes(1);
+    expect(scrollToSpy).toHaveBeenCalledTimes(1);
   });
 });

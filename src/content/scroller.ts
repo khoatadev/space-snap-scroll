@@ -1,0 +1,295 @@
+import { detectPosts, detectStickyHeaderHeight } from "./detector";
+
+export const POST_MARGIN = 16;
+export const TALL_POST_STEP_RATIO = 0.75;
+export const FALLBACK_VIEWPORT_RATIO = 0.5;
+export const BOTTOM_VISIBILITY_TOLERANCE = 24;
+export const TOP_VISIBILITY_TOLERANCE = 24;
+export const RAPID_PRESS_WINDOW_MS = 450;
+export const POSITION_EPSILON = 2;
+
+export type AlignMode = "center" | "top";
+export type ScrollBehaviorMode = "smooth" | "instant";
+export type ScrollDirection = 1 | -1;
+
+/**
+ * Vertical document coordinates for a post candidate.
+ */
+export interface PostMetrics {
+  top: number;
+  bottom: number;
+  height: number;
+}
+
+/**
+ * Current viewport and scroll bounds used for pure scroll target calculation.
+ */
+export interface ViewportMetrics {
+  scrollY: number;
+  viewportHeight: number;
+  maxScrollY: number;
+  stickyHeaderHeight: number;
+}
+
+/**
+ * Result of computing the next scroll position.
+ */
+export interface ScrollPlan {
+  targetY: number;
+  mode: "snap" | "tall-step" | "fallback" | "boundary";
+  postIndex: number | null;
+}
+
+/**
+ * Configuration options for creating a stateful Space scroller.
+ */
+export interface SpaceScrollerOptions {
+  win?: Window;
+  doc?: Document;
+  alignMode?: AlignMode;
+  scrollBehavior?: ScrollBehaviorMode;
+  rapidPressWindowMs?: number;
+  now?: () => number;
+}
+
+/**
+ * Stateful scroller that queries posts on-demand and tracks pending smooth-scroll targets.
+ */
+export interface SpaceScroller {
+  scroll(direction: ScrollDirection): ScrollPlan;
+  resetPendingTarget(): void;
+}
+
+/**
+ * Computes the maximum vertical scroll offset for the document.
+ */
+export function getMaxScrollY(doc: Document, win: Window): number {
+  const docHeight = Math.max(
+    doc.documentElement?.scrollHeight ?? 0,
+    doc.body?.scrollHeight ?? 0,
+  );
+  return Math.max(0, docHeight - win.innerHeight);
+}
+
+/**
+ * Pure planner that selects the next scroll Y target given current posts,
+ * viewport dimensions, sticky header height, direction, and alignment mode.
+ */
+export function computeNextScrollTarget(
+  posts: readonly PostMetrics[],
+  viewport: ViewportMetrics,
+  direction: ScrollDirection,
+  alignMode: AlignMode = "center",
+): ScrollPlan {
+  const maxScrollY = Math.max(0, Math.round(viewport.maxScrollY));
+  const clampY = (y: number): number =>
+    Math.max(0, Math.min(maxScrollY, Math.round(y)));
+
+  const currentY = clampY(viewport.scrollY);
+  const viewportHeight = Math.max(1, viewport.viewportHeight);
+  const usableTop =
+    viewport.stickyHeaderHeight > 0 &&
+    viewport.stickyHeaderHeight < viewportHeight
+      ? viewport.stickyHeaderHeight
+      : 0;
+  const usableHeight = Math.max(1, viewportHeight - usableTop);
+  const fitThreshold = Math.max(0, usableHeight - 2 * POST_MARGIN);
+  const tallStep = Math.max(
+    1,
+    Math.round(usableHeight * TALL_POST_STEP_RATIO),
+  );
+  const fallbackStep = Math.max(
+    1,
+    Math.round(usableHeight * FALLBACK_VIEWPORT_RATIO),
+  );
+  const viewportTop = currentY + usableTop;
+  const viewportBottom = currentY + viewportHeight;
+
+  const isTall = (post: PostMetrics): boolean => post.height > fitThreshold;
+  const topTarget = (post: PostMetrics): number =>
+    clampY(post.top - usableTop - POST_MARGIN);
+  const bottomTarget = (post: PostMetrics): number =>
+    clampY(post.bottom - viewportHeight + POST_MARGIN);
+  const fittingTarget = (post: PostMetrics): number =>
+    alignMode === "top"
+      ? topTarget(post)
+      : clampY(post.top - usableTop - (usableHeight - post.height) / 2);
+  const entryDown = (post: PostMetrics): number =>
+    isTall(post) ? topTarget(post) : fittingTarget(post);
+  const entryUp = (post: PostMetrics): number =>
+    isTall(post) ? bottomTarget(post) : fittingTarget(post);
+
+  if (posts.length === 0) {
+    const targetY = clampY(currentY + direction * fallbackStep);
+    if (targetY === currentY) {
+      return { targetY: currentY, mode: "boundary", postIndex: null };
+    }
+    return { targetY, mode: "fallback", postIndex: null };
+  }
+
+  if (direction === 1) {
+    for (let i = posts.length - 1; i >= 0; i -= 1) {
+      const post = posts[i];
+      if (post === undefined || !isTall(post)) {
+        continue;
+      }
+
+      const enteredPost =
+        post.top <= viewportTop + POST_MARGIN + POSITION_EPSILON ||
+        currentY >= topTarget(post) - POSITION_EPSILON;
+      const bottomHidden =
+        post.bottom > viewportBottom + BOTTOM_VISIBILITY_TOLERANCE;
+
+      if (enteredPost && bottomHidden) {
+        const stepTarget = clampY(
+          Math.min(currentY + tallStep, bottomTarget(post)),
+        );
+        if (stepTarget > currentY + POSITION_EPSILON) {
+          return { targetY: stepTarget, mode: "tall-step", postIndex: i };
+        }
+      }
+    }
+
+    for (let i = 0; i < posts.length; i += 1) {
+      const post = posts[i];
+      if (post === undefined) {
+        continue;
+      }
+      const target = entryDown(post);
+      if (target > currentY + POSITION_EPSILON) {
+        return { targetY: target, mode: "snap", postIndex: i };
+      }
+    }
+
+    if (currentY < maxScrollY - POSITION_EPSILON) {
+      return {
+        targetY: clampY(currentY + fallbackStep),
+        mode: "fallback",
+        postIndex: null,
+      };
+    }
+
+    return { targetY: maxScrollY, mode: "boundary", postIndex: null };
+  }
+
+  for (let i = posts.length - 1; i >= 0; i -= 1) {
+    const post = posts[i];
+    if (post === undefined || !isTall(post)) {
+      continue;
+    }
+
+    const postTopTarget = topTarget(post);
+    const postBottomTarget = bottomTarget(post);
+    const withinTallPost =
+      currentY <= postBottomTarget + POSITION_EPSILON &&
+      currentY > postTopTarget + TOP_VISIBILITY_TOLERANCE;
+
+    if (withinTallPost) {
+      const stepTarget = clampY(Math.max(currentY - tallStep, postTopTarget));
+      if (stepTarget < currentY - POSITION_EPSILON) {
+        return { targetY: stepTarget, mode: "tall-step", postIndex: i };
+      }
+    }
+  }
+
+  for (let i = posts.length - 1; i >= 0; i -= 1) {
+    const post = posts[i];
+    if (post === undefined) {
+      continue;
+    }
+    if (
+      isTall(post) &&
+      topTarget(post) >= currentY - TOP_VISIBILITY_TOLERANCE
+    ) {
+      continue;
+    }
+    const target = entryUp(post);
+    if (target < currentY - POSITION_EPSILON) {
+      return { targetY: target, mode: "snap", postIndex: i };
+    }
+  }
+
+  if (currentY > POSITION_EPSILON) {
+    return {
+      targetY: clampY(currentY - fallbackStep),
+      mode: "fallback",
+      postIndex: null,
+    };
+  }
+
+  return { targetY: 0, mode: "boundary", postIndex: null };
+}
+
+/**
+ * Creates a scroller that queries posts on demand and tracks pending smooth-scroll
+ * targets so rapid consecutive Space presses do not stall on mid-animation scrollY.
+ */
+export function createSpaceScroller(
+  options: SpaceScrollerOptions = {},
+): SpaceScroller {
+  const win = options.win ?? window;
+  const doc = options.doc ?? document;
+  const alignMode = options.alignMode ?? "center";
+  const scrollBehavior = options.scrollBehavior ?? "smooth";
+  const rapidPressWindowMs =
+    options.rapidPressWindowMs ?? RAPID_PRESS_WINDOW_MS;
+  const now = options.now ?? ((): number => Date.now());
+
+  let pendingTargetY: number | null = null;
+  let pendingExpiresAt = 0;
+
+  return {
+    scroll(direction: ScrollDirection): ScrollPlan {
+      const timestamp = now();
+      let referenceY = win.scrollY;
+
+      if (pendingTargetY !== null && timestamp <= pendingExpiresAt) {
+        referenceY = pendingTargetY;
+      } else {
+        pendingTargetY = null;
+      }
+
+      const posts = detectPosts(doc, win);
+      const stickyHeaderHeight = detectStickyHeaderHeight(doc, win);
+      const maxScrollY = getMaxScrollY(doc, win);
+
+      const plan = computeNextScrollTarget(
+        posts,
+        {
+          scrollY: referenceY,
+          viewportHeight: win.innerHeight,
+          maxScrollY,
+          stickyHeaderHeight,
+        },
+        direction,
+        alignMode,
+      );
+
+      if (
+        plan.mode !== "boundary" ||
+        Math.abs(plan.targetY - referenceY) >= 1
+      ) {
+        win.scrollTo({
+          top: plan.targetY,
+          left: win.scrollX,
+          behavior: scrollBehavior,
+        });
+      }
+
+      if (plan.mode !== "boundary") {
+        if (scrollBehavior === "smooth") {
+          pendingTargetY = plan.targetY;
+          pendingExpiresAt = timestamp + rapidPressWindowMs;
+        } else {
+          pendingTargetY = null;
+        }
+      }
+
+      return plan;
+    },
+    resetPendingTarget(): void {
+      pendingTargetY = null;
+      pendingExpiresAt = 0;
+    },
+  };
+}

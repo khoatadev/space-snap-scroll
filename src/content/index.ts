@@ -3,8 +3,12 @@ import {
   createRepeatThrottle,
   shouldInterceptSpace,
 } from "./guard";
-
-export const HALF_VIEWPORT_RATIO = 0.5;
+import {
+  type AlignMode,
+  type ScrollBehaviorMode,
+  type ScrollDirection,
+  createSpaceScroller,
+} from "./scroller";
 
 const LISTENER_ATTACHED_KEY = "__spaceSnapScrollAttached__";
 
@@ -13,27 +17,14 @@ export interface SpaceHandlerOptions {
   doc?: Document;
   throttleMs?: number;
   now?: () => number;
-}
-
-/**
- * Smoothly scrolls the window by 50% of the viewport height.
- */
-export function scrollHalfViewport(
-  win: Window,
-  direction: 1 | -1,
-  behavior: ScrollBehavior = "smooth",
-): void {
-  const delta = Math.round(win.innerHeight * HALF_VIEWPORT_RATIO) * direction;
-  win.scrollBy({
-    top: delta,
-    left: 0,
-    behavior,
-  });
+  alignMode?: AlignMode;
+  scrollBehavior?: ScrollBehaviorMode;
+  rapidPressWindowMs?: number;
 }
 
 /**
  * Builds the keydown handler that enforces input-safety guards, prevents default
- * native Space scrolling (even on throttled repeats), and scrolls half a viewport.
+ * native Space scrolling (even on throttled repeats), and performs smart post snapping.
  */
 export function createSpaceKeydownHandler(
   options: SpaceHandlerOptions = {},
@@ -44,6 +35,14 @@ export function createSpaceKeydownHandler(
     options.throttleMs ?? REPEAT_THROTTLE_MS,
   );
   const now = options.now ?? ((): number => Date.now());
+  const scroller = createSpaceScroller({
+    win,
+    doc,
+    alignMode: options.alignMode,
+    scrollBehavior: options.scrollBehavior,
+    rapidPressWindowMs: options.rapidPressWindowMs,
+    now,
+  });
 
   return (event: KeyboardEvent): void => {
     if (!shouldInterceptSpace(event, doc)) {
@@ -57,8 +56,8 @@ export function createSpaceKeydownHandler(
       return;
     }
 
-    const direction: 1 | -1 = event.shiftKey ? -1 : 1;
-    scrollHalfViewport(win, direction, "smooth");
+    const direction: ScrollDirection = event.shiftKey ? -1 : 1;
+    scroller.scroll(direction);
   };
 }
 
