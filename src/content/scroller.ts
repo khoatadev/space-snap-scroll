@@ -1,4 +1,9 @@
-import { detectPosts, detectStickyHeaderHeight } from "./detector";
+import { getDocumentHostname } from "./adapters";
+import {
+  detectPosts,
+  detectScrollContainer,
+  detectStickyHeaderHeight,
+} from "./detector";
 
 export const POST_MARGIN = 16;
 export const TALL_POST_STEP_RATIO = 0.75;
@@ -46,6 +51,7 @@ export interface ScrollPlan {
 export interface SpaceScrollerOptions {
   win?: Window;
   doc?: Document;
+  hostname?: string;
   alignMode?: AlignMode;
   scrollBehavior?: ScrollBehaviorMode;
   rapidPressWindowMs?: number;
@@ -61,9 +67,21 @@ export interface SpaceScroller {
 }
 
 /**
- * Computes the maximum vertical scroll offset for the document.
+ * Computes the maximum vertical scroll offset for the document or an internal scroll container.
  */
-export function getMaxScrollY(doc: Document, win: Window): number {
+export function getMaxScrollY(
+  doc: Document,
+  win: Window,
+  scrollContainer: Element | null = null,
+): number {
+  if (scrollContainer !== null) {
+    const clientHeight =
+      scrollContainer.clientHeight > 0
+        ? scrollContainer.clientHeight
+        : scrollContainer.getBoundingClientRect().height;
+    return Math.max(0, scrollContainer.scrollHeight - clientHeight);
+  }
+
   const docHeight = Math.max(
     doc.documentElement?.scrollHeight ?? 0,
     doc.body?.scrollHeight ?? 0,
@@ -236,28 +254,50 @@ export function createSpaceScroller(
   const now = options.now ?? ((): number => Date.now());
 
   let pendingTargetY: number | null = null;
+  let pendingContainer: Element | null = null;
   let pendingExpiresAt = 0;
 
   return {
     scroll(direction: ScrollDirection): ScrollPlan {
       const timestamp = now();
-      let referenceY = win.scrollY;
+      const hostname = options.hostname ?? getDocumentHostname(doc, win);
+      const scrollContainer = detectScrollContainer(doc, win, hostname);
 
-      if (pendingTargetY !== null && timestamp <= pendingExpiresAt) {
+      const currentScrollY =
+        scrollContainer !== null ? scrollContainer.scrollTop : win.scrollY;
+      const viewportHeight =
+        scrollContainer !== null
+          ? scrollContainer.clientHeight > 0
+            ? scrollContainer.clientHeight
+            : scrollContainer.getBoundingClientRect().height
+          : win.innerHeight;
+
+      let referenceY = currentScrollY;
+      if (
+        pendingTargetY !== null &&
+        timestamp <= pendingExpiresAt &&
+        pendingContainer === scrollContainer &&
+        (pendingContainer === null || pendingContainer.isConnected)
+      ) {
         referenceY = pendingTargetY;
       } else {
         pendingTargetY = null;
+        pendingContainer = null;
       }
 
-      const posts = detectPosts(doc, win);
-      const stickyHeaderHeight = detectStickyHeaderHeight(doc, win);
-      const maxScrollY = getMaxScrollY(doc, win);
+      const posts = detectPosts(doc, win, { hostname, scrollContainer });
+      const stickyHeaderHeight = detectStickyHeaderHeight(
+        doc,
+        win,
+        scrollContainer,
+      );
+      const maxScrollY = getMaxScrollY(doc, win, scrollContainer);
 
       const plan = computeNextScrollTarget(
         posts,
         {
           scrollY: referenceY,
-          viewportHeight: win.innerHeight,
+          viewportHeight,
           maxScrollY,
           stickyHeaderHeight,
         },
@@ -269,19 +309,33 @@ export function createSpaceScroller(
         plan.mode !== "boundary" ||
         Math.abs(plan.targetY - referenceY) >= 1
       ) {
-        win.scrollTo({
-          top: plan.targetY,
-          left: win.scrollX,
-          behavior: scrollBehavior,
-        });
+        if (scrollContainer !== null) {
+          if (typeof scrollContainer.scrollTo === "function") {
+            scrollContainer.scrollTo({
+              top: plan.targetY,
+              left: scrollContainer.scrollLeft,
+              behavior: scrollBehavior,
+            });
+          } else {
+            scrollContainer.scrollTop = plan.targetY;
+          }
+        } else {
+          win.scrollTo({
+            top: plan.targetY,
+            left: win.scrollX,
+            behavior: scrollBehavior,
+          });
+        }
       }
 
       if (plan.mode !== "boundary") {
         if (scrollBehavior === "smooth") {
           pendingTargetY = plan.targetY;
+          pendingContainer = scrollContainer;
           pendingExpiresAt = timestamp + rapidPressWindowMs;
         } else {
           pendingTargetY = null;
+          pendingContainer = null;
         }
       }
 
@@ -289,6 +343,7 @@ export function createSpaceScroller(
     },
     resetPendingTarget(): void {
       pendingTargetY = null;
+      pendingContainer = null;
       pendingExpiresAt = 0;
     },
   };

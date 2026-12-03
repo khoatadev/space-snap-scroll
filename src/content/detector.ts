@@ -1,3 +1,5 @@
+import { getDocumentHostname, getSiteAdapter } from "./adapters";
+
 export const MIN_POST_HEIGHT = 60;
 export const MIN_POST_WIDTH = 180;
 export const CARD_MIN_HEIGHT = 80;
@@ -6,6 +8,7 @@ export const STICKY_HEADER_MAX_TOP = 10;
 export const STICKY_HEADER_MIN_WIDTH_RATIO = 0.5;
 export const STICKY_HEADER_MAX_HEIGHT = 160;
 export const MAX_CONTAINER_CHECKS = 400;
+export const MAX_SCROLL_CONTAINER_CHECKS = 300;
 
 const HEADER_CANDIDATE_SELECTOR =
   "header, nav, [role='banner'], [role='navigation'], [style*='fixed'], [style*='sticky']";
@@ -42,9 +45,15 @@ const LIST_CONTAINER_TAGS = new Set(["ul", "ol"]);
 const ROW_TOP_THRESHOLD_PX = 40;
 const MIN_ROW_PROGRESSION_RATIO = 0.6;
 const MIN_CARD_CONTAINER_WIDTH_RATIO = 0.45;
+const WINDOW_SCROLLABLE_MIN_RANGE = 40;
+const CONTAINER_SCROLLABLE_MIN_RANGE = 20;
+const MIN_SCROLL_CONTAINER_HEIGHT_RATIO = 0.4;
+const MIN_SCROLL_CONTAINER_WIDTH_RATIO = 0.35;
+const SCROLLABLE_OVERFLOW_VALUES = new Set(["auto", "scroll", "overlay"]);
+const LOCKED_OVERFLOW_VALUES = new Set(["hidden", "clip"]);
 
 /**
- * Document-space geometry for a detected post element.
+ * Scroll-space geometry for a detected post element.
  */
 export interface DetectedPost {
   element: Element;
@@ -52,6 +61,14 @@ export interface DetectedPost {
   bottom: number;
   height: number;
   width: number;
+}
+
+/**
+ * Options for customizing post detection per hostname or active scroll container.
+ */
+export interface DetectPostsOptions {
+  hostname?: string;
+  scrollContainer?: Element | null;
 }
 
 function isHiddenOrDetached(el: Element): boolean {
@@ -82,6 +99,225 @@ function sortPostsByTop(posts: DetectedPost[]): DetectedPost[] {
   return [...posts].sort((a, b) => a.top - b.top || a.bottom - b.bottom);
 }
 
+function getEffectiveOverflowY(style: CSSStyleDeclaration): string {
+  const overflowY = style.overflowY?.trim().toLowerCase();
+  if (overflowY !== undefined && overflowY.length > 0) {
+    return overflowY;
+  }
+
+  const overflow = style.overflow?.trim().toLowerCase();
+  if (overflow === undefined || overflow.length === 0) {
+    return "";
+  }
+
+  const tokens = overflow.split(/\s+/);
+  if (tokens.length >= 2) {
+    return tokens[1] ?? "";
+  }
+  return tokens[0] ?? "";
+}
+
+function computeScrollTopOffset(
+  win: Window,
+  scrollContainer: Element | null,
+): number {
+  if (scrollContainer === null) {
+    return win.scrollY;
+  }
+
+  const containerRect = scrollContainer.getBoundingClientRect();
+  return (
+    scrollContainer.scrollTop - containerRect.top - scrollContainer.clientTop
+  );
+}
+
+function collectHeaderChildren(
+  root: Element,
+  candidates: Set<Element>,
+): void {
+  for (const child of root.children) {
+    if (HEADER_SKIP_TAGS.has(child.tagName.toLowerCase())) {
+      continue;
+    }
+    candidates.add(child);
+    for (const grandChild of child.children) {
+      if (!HEADER_SKIP_TAGS.has(grandChild.tagName.toLowerCase())) {
+        candidates.add(grandChild);
+      }
+    }
+  }
+}
+
+/**
+ * Detects an internal scrollable container when the document window is locked
+ * or non-scrollable (common in SPA feeds) or an internal feed container is already actively scrolled.
+ */
+export function detectScrollContainer(
+  doc: Document = document,
+  win: Window = window,
+  hostname?: string,
+): Element | null {
+  const viewportWidth = win.innerWidth;
+  const viewportHeight = win.innerHeight;
+  if (viewportWidth <= 0 || viewportHeight <= 0) {
+    return null;
+  }
+
+  const docScrollHeight = Math.max(
+    doc.documentElement?.scrollHeight ?? 0,
+    doc.body?.scrollHeight ?? 0,
+  );
+  const docOverflowY =
+    doc.documentElement !== null
+      ? getEffectiveOverflowY(win.getComputedStyle(doc.documentElement))
+      : "";
+  const bodyOverflowY =
+    doc.body !== null
+      ? getEffectiveOverflowY(win.getComputedStyle(doc.body))
+      : "";
+
+  const isWindowLocked =
+    LOCKED_OVERFLOW_VALUES.has(docOverflowY) ||
+    (LOCKED_OVERFLOW_VALUES.has(bodyOverflowY) &&
+      !SCROLLABLE_OVERFLOW_VALUES.has(docOverflowY));
+  const windowScrollableRange = Math.max(0, docScrollHeight - viewportHeight);
+  const isWindowScrollable =
+    !isWindowLocked && windowScrollableRange > WINDOW_SCROLLABLE_MIN_RANGE;
+
+  if (win.scrollY > 0 && !isWindowLocked) {
+    return null;
+  }
+
+  const minHeight = Math.min(
+    200,
+    viewportHeight * MIN_SCROLL_CONTAINER_HEIGHT_RATIO,
+  );
+  const minWidth = Math.min(
+    240,
+    viewportWidth * MIN_SCROLL_CONTAINER_WIDTH_RATIO,
+  );
+
+  const isValidScrollContainer = (
+    el: Element,
+  ): {
+    visibleWidth: number;
+    clientHeight: number;
+    scrollRange: number;
+  } | null => {
+    if (
+      el === doc.documentElement ||
+      el === doc.body ||
+      isHiddenOrDetached(el) ||
+      shouldSkipSubtree(el)
+    ) {
+      return null;
+    }
+
+    const style = win.getComputedStyle(el);
+    if (isComputedHidden(style)) {
+      return null;
+    }
+
+    if (!SCROLLABLE_OVERFLOW_VALUES.has(getEffectiveOverflowY(style))) {
+      return null;
+    }
+
+    const rect = el.getBoundingClientRect();
+    const clientHeight = el.clientHeight > 0 ? el.clientHeight : rect.height;
+    const visibleWidth = rect.width > 0 ? rect.width : el.clientWidth;
+    const scrollRange = el.scrollHeight - clientHeight;
+
+    if (
+      scrollRange <= CONTAINER_SCROLLABLE_MIN_RANGE ||
+      clientHeight < minHeight ||
+      visibleWidth < minWidth
+    ) {
+      return null;
+    }
+
+    if (
+      isWindowScrollable &&
+      (el.scrollTop <= 0 ||
+        clientHeight < viewportHeight * 0.5 ||
+        visibleWidth < viewportWidth * 0.5)
+    ) {
+      return null;
+    }
+
+    return { visibleWidth, clientHeight, scrollRange };
+  };
+
+  const candidates = new Set<Element>();
+  const resolvedHostname = hostname ?? getDocumentHostname(doc, win);
+  const adapter = getSiteAdapter(resolvedHostname);
+  if (adapter?.scrollContainerSelectors !== undefined) {
+    for (const selector of adapter.scrollContainerSelectors) {
+      for (const el of doc.querySelectorAll(selector)) {
+        candidates.add(el);
+      }
+    }
+  }
+
+  for (const el of doc.querySelectorAll("main, [role='main'], [role='feed']")) {
+    candidates.add(el);
+  }
+
+  if (!isWindowScrollable && doc.body !== null) {
+    const queue: Element[] = [...doc.body.children];
+    let checkedCount = 0;
+
+    for (
+      let idx = 0;
+      idx < queue.length && checkedCount < MAX_SCROLL_CONTAINER_CHECKS;
+      idx += 1
+    ) {
+      const current = queue[idx];
+      if (current === undefined || shouldSkipSubtree(current)) {
+        continue;
+      }
+      checkedCount += 1;
+      candidates.add(current);
+
+      for (const child of current.children) {
+        if (!shouldSkipSubtree(child)) {
+          queue.push(child);
+        }
+      }
+    }
+  }
+
+  let bestContainer: Element | null = null;
+  let bestScore = -Infinity;
+
+  for (const el of candidates) {
+    const metrics = isValidScrollContainer(el);
+    if (metrics === null) {
+      continue;
+    }
+
+    const tag = el.tagName.toLowerCase();
+    const role = el.getAttribute("role")?.trim().toLowerCase();
+    const isMainOrFeed =
+      tag === "main" ||
+      role === "main" ||
+      role === "feed" ||
+      el.querySelector("main, [role='main'], [role='feed']") !== null;
+
+    const score =
+      (el.scrollTop > 0 ? 2_000_000 : 0) +
+      (isMainOrFeed ? 1_000_000 : 0) +
+      metrics.visibleWidth * metrics.clientHeight +
+      Math.min(metrics.scrollRange, 10_000);
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestContainer = el;
+    }
+  }
+
+  return bestContainer;
+}
+
 /**
  * Measures the effective height of any sticky or fixed top header bar so snap
  * alignment does not tuck post tops underneath navigation overlays.
@@ -89,6 +325,7 @@ function sortPostsByTop(posts: DetectedPost[]): DetectedPost[] {
 export function detectStickyHeaderHeight(
   doc: Document = document,
   win: Window = window,
+  scrollContainer: Element | null = null,
 ): number {
   const viewportWidth = win.innerWidth;
   const viewportHeight = win.innerHeight;
@@ -101,18 +338,90 @@ export function detectStickyHeaderHeight(
     candidates.add(el);
   }
 
-  if (doc.body !== null) {
-    for (const child of doc.body.children) {
-      if (HEADER_SKIP_TAGS.has(child.tagName.toLowerCase())) {
-        continue;
-      }
-      candidates.add(child);
-      for (const grandChild of child.children) {
-        if (!HEADER_SKIP_TAGS.has(grandChild.tagName.toLowerCase())) {
-          candidates.add(grandChild);
+  if (scrollContainer !== null) {
+    const containerRect = scrollContainer.getBoundingClientRect();
+    const containerTop = containerRect.top + scrollContainer.clientTop;
+    const containerWidth =
+      containerRect.width > 0
+        ? containerRect.width
+        : scrollContainer.clientWidth;
+
+    collectHeaderChildren(scrollContainer, candidates);
+
+    if (typeof doc.elementsFromPoint === "function") {
+      const probeXBase =
+        containerRect.width > 0 ? containerRect.left : 0;
+      const probeWidth =
+        containerWidth > 0 ? containerWidth : viewportWidth;
+      const probeXRatios = [0.25, 0.5, 0.75];
+      const probeOffsets = [4, 24];
+
+      for (const ratio of probeXRatios) {
+        const x = Math.round(probeXBase + probeWidth * ratio);
+        if (x < 0 || x >= viewportWidth) {
+          continue;
+        }
+        for (const offset of probeOffsets) {
+          const y = Math.round(containerTop + offset);
+          if (y < 0 || y >= viewportHeight) {
+            continue;
+          }
+          for (const el of doc.elementsFromPoint(x, y)) {
+            candidates.add(el);
+          }
         }
       }
     }
+
+    const minHeaderWidth = containerWidth * STICKY_HEADER_MIN_WIDTH_RATIO;
+    let maxOverlap = 0;
+
+    for (const el of candidates) {
+      if (
+        el === scrollContainer ||
+        el.contains(scrollContainer) ||
+        !el.isConnected ||
+        el.hasAttribute("hidden")
+      ) {
+        continue;
+      }
+
+      const style = win.getComputedStyle(el);
+      if (isComputedHidden(style)) {
+        continue;
+      }
+
+      if (style.position !== "fixed" && style.position !== "sticky") {
+        continue;
+      }
+
+      const rect = el.getBoundingClientRect();
+      const overlapsHorizontally =
+        containerRect.width <= 0 ||
+        (rect.right > containerRect.left && rect.left < containerRect.right);
+
+      if (
+        !overlapsHorizontally ||
+        rect.height <= 0 ||
+        rect.height > STICKY_HEADER_MAX_HEIGHT ||
+        rect.width < minHeaderWidth ||
+        rect.top > containerTop + STICKY_HEADER_MAX_TOP ||
+        rect.bottom <= containerTop
+      ) {
+        continue;
+      }
+
+      maxOverlap = Math.max(maxOverlap, rect.bottom - containerTop);
+    }
+
+    return Math.min(
+      STICKY_HEADER_MAX_HEIGHT,
+      Math.max(0, Math.round(maxOverlap)),
+    );
+  }
+
+  if (doc.body !== null) {
+    collectHeaderChildren(doc.body, candidates);
   }
 
   if (typeof doc.elementsFromPoint === "function") {
@@ -162,7 +471,10 @@ export function detectStickyHeaderHeight(
     maxBottom = Math.max(maxBottom, rect.bottom);
   }
 
-  return Math.min(STICKY_HEADER_MAX_HEIGHT, Math.max(0, Math.round(maxBottom)));
+  return Math.min(
+    STICKY_HEADER_MAX_HEIGHT,
+    Math.max(0, Math.round(maxBottom)),
+  );
 }
 
 /**
@@ -197,6 +509,7 @@ function measureValidCandidate(
   win: Window,
   minWidth: number,
   minHeight: number,
+  topOffset: number,
 ): DetectedPost | null {
   if (isHiddenOrDetached(el)) {
     return null;
@@ -214,14 +527,22 @@ function measureValidCandidate(
 
   return {
     element: el,
-    top: rect.top + win.scrollY,
-    bottom: rect.bottom + win.scrollY,
+    top: rect.top + topOffset,
+    bottom: rect.bottom + topOffset,
     height: rect.height,
     width: rect.width,
   };
 }
 
-function findCardSearchRoot(doc: Document, win: Window): Element | null {
+function findCardSearchRoot(
+  doc: Document,
+  win: Window,
+  scrollContainer: Element | null,
+): Element | null {
+  if (scrollContainer !== null) {
+    return scrollContainer;
+  }
+
   const mainCandidates = doc.querySelectorAll(
     "main, [role='main'], [role='feed']",
   );
@@ -314,6 +635,7 @@ function scoreCardGroup(
   elements: readonly Element[],
   containerWidth: number,
   win: Window,
+  topOffset: number,
 ): { posts: DetectedPost[]; score: number } | null {
   const valid: DetectedPost[] = [];
   for (const el of elements) {
@@ -325,6 +647,7 @@ function scoreCardGroup(
       win,
       CARD_MIN_WIDTH,
       CARD_MIN_HEIGHT,
+      topOffset,
     );
     if (measured !== null) {
       valid.push(measured);
@@ -366,8 +689,13 @@ function scoreCardGroup(
   };
 }
 
-function detectRepeatingCardPosts(doc: Document, win: Window): DetectedPost[] {
-  const root = findCardSearchRoot(doc, win);
+function detectRepeatingCardPosts(
+  doc: Document,
+  win: Window,
+  scrollContainer: Element | null,
+  topOffset: number,
+): DetectedPost[] {
+  const root = findCardSearchRoot(doc, win, scrollContainer);
   if (root === null) {
     return [];
   }
@@ -376,7 +704,11 @@ function detectRepeatingCardPosts(doc: Document, win: Window): DetectedPost[] {
   let checkedCount = 0;
   let bestMatch: { posts: DetectedPost[]; score: number } | null = null;
 
-  for (let idx = 0; idx < queue.length && checkedCount < MAX_CONTAINER_CHECKS; idx += 1) {
+  for (
+    let idx = 0;
+    idx < queue.length && checkedCount < MAX_CONTAINER_CHECKS;
+    idx += 1
+  ) {
     const container = queue[idx];
     if (container === undefined || shouldSkipSubtree(container)) {
       continue;
@@ -393,8 +725,16 @@ function detectRepeatingCardPosts(doc: Document, win: Window): DetectedPost[] {
       if (containerWidth === null) {
         containerWidth = container.getBoundingClientRect().width;
       }
-      const scored = scoreCardGroup(elements, containerWidth, win);
-      if (scored !== null && (bestMatch === null || scored.score > bestMatch.score)) {
+      const scored = scoreCardGroup(
+        elements,
+        containerWidth,
+        win,
+        topOffset,
+      );
+      if (
+        scored !== null &&
+        (bestMatch === null || scored.score > bestMatch.score)
+      ) {
         bestMatch = scored;
       }
     }
@@ -429,24 +769,98 @@ function detectRepeatingCardPosts(doc: Document, win: Window): DetectedPost[] {
   return sortPostsByTop(result);
 }
 
+function finalizePostCandidates(
+  elements: readonly Element[],
+  measuredByElement: ReadonlyMap<Element, DetectedPost>,
+): DetectedPost[] {
+  const topLevelElements = removeNestedElements(elements);
+  const posts: DetectedPost[] = [];
+
+  for (const el of topLevelElements) {
+    const post = measuredByElement.get(el);
+    if (post !== undefined) {
+      posts.push(post);
+    }
+  }
+
+  return sortPostsByTop(posts);
+}
+
 /**
- * Queries the current DOM for top-level visible posts using semantic articles
- * first and falling back to a repeating-card list heuristic.
+ * Queries the current DOM for top-level visible posts, prioritizing site-specific
+ * adapters before falling back to semantic articles and repeating-card lists.
  */
 export function detectPosts(
   doc: Document = document,
   win: Window = window,
+  options: DetectPostsOptions = {},
 ): DetectedPost[] {
+  const scrollContainer = options.scrollContainer ?? null;
+  const hostname = options.hostname ?? getDocumentHostname(doc, win);
+  const topOffset = computeScrollTopOffset(win, scrollContainer);
+  const adapter = getSiteAdapter(hostname);
+
+  if (adapter !== null) {
+    for (const selector of adapter.postSelectors) {
+      const rawMatches = doc.querySelectorAll(selector);
+      const measuredByElement = new Map<Element, DetectedPost>();
+      const validElements: Element[] = [];
+
+      for (const el of rawMatches) {
+        if (scrollContainer !== null && !scrollContainer.contains(el)) {
+          continue;
+        }
+        if (
+          adapter.excludeSelector !== undefined &&
+          el.closest(adapter.excludeSelector) !== null
+        ) {
+          continue;
+        }
+        if (
+          adapter.filterElement !== undefined &&
+          !adapter.filterElement(el)
+        ) {
+          continue;
+        }
+
+        const measured = measureValidCandidate(
+          el,
+          win,
+          MIN_POST_WIDTH,
+          MIN_POST_HEIGHT,
+          topOffset,
+        );
+        if (measured !== null) {
+          measuredByElement.set(el, measured);
+          validElements.push(el);
+        }
+      }
+
+      const adapterPosts = finalizePostCandidates(
+        validElements,
+        measuredByElement,
+      );
+      if (adapterPosts.length >= 1) {
+        return adapterPosts;
+      }
+    }
+  }
+
   const rawSemantic = doc.querySelectorAll("article, [role='article']");
   const measuredByElement = new Map<Element, DetectedPost>();
   const validSemanticElements: Element[] = [];
 
   for (const el of rawSemantic) {
+    if (scrollContainer !== null && !scrollContainer.contains(el)) {
+      continue;
+    }
+
     const measured = measureValidCandidate(
       el,
       win,
       MIN_POST_WIDTH,
       MIN_POST_HEIGHT,
+      topOffset,
     );
     if (measured !== null) {
       measuredByElement.set(el, measured);
@@ -454,21 +868,20 @@ export function detectPosts(
     }
   }
 
-  const topLevelSemanticElements = removeNestedElements(validSemanticElements);
-  const semanticPosts: DetectedPost[] = [];
-  for (const el of topLevelSemanticElements) {
-    const post = measuredByElement.get(el);
-    if (post !== undefined) {
-      semanticPosts.push(post);
-    }
-  }
-
-  const sortedSemantic = sortPostsByTop(semanticPosts);
+  const sortedSemantic = finalizePostCandidates(
+    validSemanticElements,
+    measuredByElement,
+  );
   if (sortedSemantic.length >= 2) {
     return sortedSemantic;
   }
 
-  const cardPosts = detectRepeatingCardPosts(doc, win);
+  const cardPosts = detectRepeatingCardPosts(
+    doc,
+    win,
+    scrollContainer,
+    topOffset,
+  );
   if (cardPosts.length >= 2) {
     return cardPosts;
   }

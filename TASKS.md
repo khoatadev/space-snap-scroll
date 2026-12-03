@@ -31,7 +31,7 @@
     - Unit/DOM tests trong `tests/detector.test.ts` và `tests/scroller.test.ts` (bài ngắn/dài, sticky header, `Shift + Space`, rapid press, đầu/cuối trang, fallback 50%) pass.
     - Chạy `npm run typecheck && npm run lint && npm test && npm run build` pass không lỗi.
 
-### [ ] T03 — Adapter cho mạng xã hội (Facebook, X, Reddit, Threads, LinkedIn) & Scroll Container động
+### [x] T03 — Adapter cho mạng xã hội (Facebook, X, Reddit, Threads, LinkedIn) & Scroll Container động
 - **Mô tả lát cắt**: Tạo `src/content/adapters.ts` chứa bộ selector và bộ lọc bài cấp cao nhất cho Facebook, X/Twitter, Reddit, Threads và LinkedIn (loại trừ comment lồng nhau và khối rỗng/ẩn), nâng cấp `src/content/detector.ts` và `src/content/scroller.ts` để ưu tiên adapter theo hostname trước khi dùng detector chung, hỗ trợ phát hiện và cuộn đúng scroll container nội bộ (khi SPA khóa cuộn `window`) và luôn truy vấn DOM động cho infinite scroll; nối vào `src/content/index.ts` kèm unit/DOM tests trong `tests/adapters.test.ts`.
 - **Depends on**: T02
 - **Files (~5 files)**: `src/content/adapters.ts`, `src/content/detector.ts`, `src/content/scroller.ts`, `src/content/index.ts`, `tests/adapters.test.ts`
