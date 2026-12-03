@@ -396,4 +396,31 @@ describe("scroller: createSpaceScroller rapid-press & dynamic DOM", () => {
       behavior: "instant",
     });
   });
+
+  it("accounts for detected sticky header height when computing targetY through scroll()", () => {
+    const scrollToSpy = vi
+      .spyOn(window, "scrollTo")
+      .mockImplementation(() => {});
+
+    const header = document.createElement("header");
+    header.style.position = "fixed";
+    const article = document.createElement("article");
+    document.body.append(header, article);
+
+    mockRect(header, { top: 0, width: 1280, height: 60 });
+    mockRect(article, { top: 600, width: 700, height: 300 });
+
+    const scroller = createSpaceScroller({
+      win: window,
+      doc: document,
+    });
+
+    const plan = scroller.scroll(1);
+    expect(plan).toEqual({ targetY: 320, mode: "snap", postIndex: 0 });
+    expect(scrollToSpy).toHaveBeenCalledWith({
+      top: 320,
+      left: 42,
+      behavior: "smooth",
+    });
+  });
 });
