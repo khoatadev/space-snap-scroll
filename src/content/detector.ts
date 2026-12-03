@@ -1,4 +1,8 @@
-import { getDocumentHostname, getSiteAdapter } from "./adapters";
+import {
+  type SiteAdapter,
+  getDocumentHostname,
+  getSiteAdapter,
+} from "./adapters";
 
 export const MIN_POST_HEIGHT = 60;
 export const MIN_POST_WIDTH = 180;
@@ -544,31 +548,102 @@ function measureValidCandidate(
   };
 }
 
-function findCardSearchRoot(
+function matchesAdapterFilters(
+  el: Element,
+  adapter: SiteAdapter | null,
+): boolean {
+  if (adapter === null) {
+    return true;
+  }
+  if (
+    adapter.excludeSelector !== undefined &&
+    el.closest(adapter.excludeSelector) !== null
+  ) {
+    return false;
+  }
+  if (adapter.filterElement !== undefined && !adapter.filterElement(el)) {
+    return false;
+  }
+  return true;
+}
+
+function isInsideNonContentContainer(el: Element): boolean {
+  let current: Element | null = el;
+  while (current !== null) {
+    if (
+      shouldSkipSubtree(current) ||
+      current.getAttribute("role")?.trim().toLowerCase() === "dialog"
+    ) {
+      return true;
+    }
+    current = current.parentElement;
+  }
+  return false;
+}
+
+function isValidCardSearchRoot(el: Element, win: Window): boolean {
+  if (isHiddenOrDetached(el) || isInsideNonContentContainer(el)) {
+    return false;
+  }
+  const style = win.getComputedStyle(el);
+  if (isComputedHidden(style)) {
+    return false;
+  }
+  return el.getBoundingClientRect().width >= CARD_MIN_WIDTH;
+}
+
+function findCardSearchRoots(
   doc: Document,
   win: Window,
   scrollContainer: Element | null,
-): Element | null {
+): Element[] {
+  const roots: Element[] = [];
+  const seen = new Set<Element>();
+  const addRoot = (el: Element): void => {
+    if (!seen.has(el)) {
+      seen.add(el);
+      roots.push(el);
+    }
+  };
+
   if (scrollContainer !== null) {
-    return scrollContainer;
+    if (scrollContainer.getAttribute("role")?.trim().toLowerCase() === "feed") {
+      return [scrollContainer];
+    }
+    for (const feedEl of scrollContainer.querySelectorAll("[role='feed']")) {
+      if (isValidCardSearchRoot(feedEl, win)) {
+        addRoot(feedEl);
+      }
+    }
+    addRoot(scrollContainer);
+    return roots;
   }
 
-  const mainCandidates = doc.querySelectorAll(
-    "main, [role='main'], [role='feed']",
-  );
-  for (const candidate of mainCandidates) {
-    if (isHiddenOrDetached(candidate)) {
-      continue;
-    }
-    const style = win.getComputedStyle(candidate);
-    if (isComputedHidden(style)) {
-      continue;
-    }
-    if (candidate.getBoundingClientRect().width >= CARD_MIN_WIDTH) {
-      return candidate;
+  for (const feedEl of doc.querySelectorAll("[role='feed']")) {
+    if (isValidCardSearchRoot(feedEl, win)) {
+      addRoot(feedEl);
     }
   }
-  return doc.body;
+
+  let foundMain = false;
+  for (const selector of ["[role='main']", "main"] as const) {
+    for (const candidate of doc.querySelectorAll(selector)) {
+      if (isValidCardSearchRoot(candidate, win)) {
+        addRoot(candidate);
+        foundMain = true;
+        break;
+      }
+    }
+    if (foundMain) {
+      break;
+    }
+  }
+
+  if (!foundMain && doc.body !== null) {
+    addRoot(doc.body);
+  }
+
+  return roots;
 }
 
 function addGroupEntry(
@@ -594,6 +669,10 @@ function groupRepeatingChildren(container: Element): Map<string, Element[]> {
     containerRole === "feed";
 
   for (const child of container.children) {
+    if (shouldSkipSubtree(child)) {
+      continue;
+    }
+
     const childTag = child.tagName.toLowerCase();
     if (!CARD_CHILD_TAGS.has(childTag)) {
       continue;
@@ -602,6 +681,10 @@ function groupRepeatingChildren(container: Element): Map<string, Element[]> {
     if (childTag === "li" && isListContainer) {
       addGroupEntry(groups, "li:__list__", child);
       continue;
+    }
+
+    if (childTag === "div" && containerRole === "feed") {
+      addGroupEntry(groups, "div:__feed__", child);
     }
 
     for (const cls of child.classList) {
@@ -646,10 +729,11 @@ function scoreCardGroup(
   containerWidth: number,
   win: Window,
   topOffset: number,
+  adapter: SiteAdapter | null,
 ): { posts: DetectedPost[]; score: number } | null {
   const valid: DetectedPost[] = [];
   for (const el of elements) {
-    if (!hasCardContent(el)) {
+    if (!hasCardContent(el) || !matchesAdapterFilters(el, adapter)) {
       continue;
     }
     const measured = measureValidCandidate(
@@ -704,55 +788,67 @@ function detectRepeatingCardPosts(
   win: Window,
   scrollContainer: Element | null,
   topOffset: number,
+  adapter: SiteAdapter | null,
 ): DetectedPost[] {
-  const root = findCardSearchRoot(doc, win, scrollContainer);
-  if (root === null) {
+  const roots = findCardSearchRoots(doc, win, scrollContainer);
+  if (roots.length === 0) {
     return [];
   }
 
-  const queue: Element[] = [root];
   let checkedCount = 0;
   let bestMatch: { posts: DetectedPost[]; score: number } | null = null;
 
-  for (
-    let idx = 0;
-    idx < queue.length && checkedCount < MAX_CONTAINER_CHECKS;
-    idx += 1
-  ) {
-    const container = queue[idx];
-    if (container === undefined || shouldSkipSubtree(container)) {
-      continue;
+  for (const root of roots) {
+    if (checkedCount >= MAX_CONTAINER_CHECKS) {
+      break;
     }
-    checkedCount += 1;
 
-    const groups = groupRepeatingChildren(container);
-    let containerWidth: number | null = null;
-
-    for (const elements of groups.values()) {
-      if (elements.length < 2) {
+    const queue: Element[] = [root];
+    for (
+      let idx = 0;
+      idx < queue.length && checkedCount < MAX_CONTAINER_CHECKS;
+      idx += 1
+    ) {
+      const container = queue[idx];
+      if (container === undefined || shouldSkipSubtree(container)) {
         continue;
       }
-      if (containerWidth === null) {
-        containerWidth = container.getBoundingClientRect().width;
+      checkedCount += 1;
+
+      const groups = groupRepeatingChildren(container);
+      let containerWidth: number | null = null;
+
+      for (const elements of groups.values()) {
+        if (elements.length < 2) {
+          continue;
+        }
+        if (containerWidth === null) {
+          containerWidth = container.getBoundingClientRect().width;
+        }
+        const scored = scoreCardGroup(
+          elements,
+          containerWidth,
+          win,
+          topOffset,
+          adapter,
+        );
+        if (
+          scored !== null &&
+          (bestMatch === null || scored.score > bestMatch.score)
+        ) {
+          bestMatch = scored;
+        }
       }
-      const scored = scoreCardGroup(
-        elements,
-        containerWidth,
-        win,
-        topOffset,
-      );
-      if (
-        scored !== null &&
-        (bestMatch === null || scored.score > bestMatch.score)
-      ) {
-        bestMatch = scored;
+
+      for (const child of container.children) {
+        if (!shouldSkipSubtree(child)) {
+          queue.push(child);
+        }
       }
     }
 
-    for (const child of container.children) {
-      if (!shouldSkipSubtree(child)) {
-        queue.push(child);
-      }
+    if (bestMatch !== null) {
+      break;
     }
   }
 
@@ -809,6 +905,7 @@ export function detectPosts(
   const hostname = options.hostname ?? getDocumentHostname(doc, win);
   const topOffset = computeScrollTopOffset(win, scrollContainer);
   const adapter = getSiteAdapter(hostname);
+  let singleFallback: DetectedPost[] | null = null;
 
   if (adapter !== null) {
     for (const selector of adapter.postSelectors) {
@@ -820,16 +917,7 @@ export function detectPosts(
         if (scrollContainer !== null && !scrollContainer.contains(el)) {
           continue;
         }
-        if (
-          adapter.excludeSelector !== undefined &&
-          el.closest(adapter.excludeSelector) !== null
-        ) {
-          continue;
-        }
-        if (
-          adapter.filterElement !== undefined &&
-          !adapter.filterElement(el)
-        ) {
+        if (!matchesAdapterFilters(el, adapter)) {
           continue;
         }
 
@@ -850,8 +938,11 @@ export function detectPosts(
         validElements,
         measuredByElement,
       );
-      if (adapterPosts.length >= 1) {
+      if (adapterPosts.length >= 2) {
         return adapterPosts;
+      }
+      if (adapterPosts.length === 1 && singleFallback === null) {
+        singleFallback = adapterPosts;
       }
     }
   }
@@ -862,6 +953,9 @@ export function detectPosts(
 
   for (const el of rawSemantic) {
     if (scrollContainer !== null && !scrollContainer.contains(el)) {
+      continue;
+    }
+    if (!matchesAdapterFilters(el, adapter)) {
       continue;
     }
 
@@ -885,19 +979,23 @@ export function detectPosts(
   if (sortedSemantic.length >= 2) {
     return sortedSemantic;
   }
+  if (sortedSemantic.length === 1 && singleFallback === null) {
+    singleFallback = sortedSemantic;
+  }
 
   const cardPosts = detectRepeatingCardPosts(
     doc,
     win,
     scrollContainer,
     topOffset,
+    adapter,
   );
   if (cardPosts.length >= 2) {
     return cardPosts;
   }
 
-  if (sortedSemantic.length === 1) {
-    return sortedSemantic;
+  if (singleFallback !== null) {
+    return singleFallback;
   }
 
   return [];
