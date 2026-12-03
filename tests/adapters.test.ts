@@ -492,15 +492,38 @@ describe("adapters: social platform post selectors & filters", () => {
   });
 });
 
+const BODY_OVERRIDDEN_PROPS = [
+  "clientHeight",
+  "clientWidth",
+  "scrollHeight",
+  "scrollTop",
+  "scrollLeft",
+  "clientTop",
+  "scrollTo",
+] as const;
+
+function resetBodyOverrides(): void {
+  document.documentElement.style.overflow = "";
+  document.documentElement.style.overflowY = "";
+  document.body.style.overflow = "";
+  document.body.style.overflowY = "";
+  document.body.style.height = "";
+  for (const prop of BODY_OVERRIDDEN_PROPS) {
+    if (Object.prototype.hasOwnProperty.call(document.body, prop)) {
+      Reflect.deleteProperty(document.body, prop);
+    }
+  }
+}
+
 describe("adapters & scroller: dynamic nested scroll container", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
-    document.documentElement.style.overflowY = "";
-    document.body.style.overflowY = "";
+    resetBodyOverrides();
     setViewport(1280, 800, 0, 800);
   });
 
   afterEach(() => {
+    resetBodyOverrides();
     vi.restoreAllMocks();
   });
 
@@ -648,5 +671,112 @@ describe("adapters & scroller: dynamic nested scroll container", () => {
       left: 12,
       behavior: "smooth",
     });
+  });
+
+  it("detects and scrolls document.body when html overflow is locked and body is overflow-y auto", () => {
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflowY = "auto";
+    document.body.style.height = "100vh";
+
+    setContainerScrollMetrics(document.body, {
+      clientHeight: 800,
+      clientWidth: 1280,
+      scrollHeight: 2400,
+      scrollTop: 0,
+      scrollLeft: 0,
+    });
+    mockRect(document.body, { left: 0, top: 0, width: 1280, height: 800 });
+
+    const a1 = document.createElement("article");
+    const a2 = document.createElement("article");
+    document.body.append(a1, a2);
+    mockRect(a1, { left: 100, top: 500, width: 700, height: 300 });
+    mockRect(a2, { left: 100, top: 1100, width: 700, height: 300 });
+
+    expect(detectScrollContainer(document, window, "example.com")).toBe(
+      document.body,
+    );
+
+    const winScrollToSpy = vi
+      .spyOn(window, "scrollTo")
+      .mockImplementation(() => {});
+    const bodyScrollToMock = vi.fn();
+    Object.defineProperty(document.body, "scrollTo", {
+      value: bodyScrollToMock,
+      configurable: true,
+    });
+
+    let nowMs = 1000;
+    const scroller = createSpaceScroller({
+      win: window,
+      doc: document,
+      hostname: "example.com",
+      now: (): number => nowMs,
+      rapidPressWindowMs: 450,
+    });
+
+    const forward = scroller.scroll(1);
+    expect(forward).toEqual({ targetY: 250, mode: "snap", postIndex: 0 });
+    expect(winScrollToSpy).not.toHaveBeenCalled();
+    expect(bodyScrollToMock).toHaveBeenNthCalledWith(1, {
+      top: 250,
+      left: 0,
+      behavior: "smooth",
+    });
+
+    // Simulate body scrolled to a2 (850) and Shift+Space back to a1
+    document.body.scrollTop = 850;
+    mockRect(a1, { left: 100, top: 500 - 850, width: 700, height: 300 });
+    mockRect(a2, { left: 100, top: 1100 - 850, width: 700, height: 300 });
+    nowMs = 2000;
+
+    const backward = scroller.scroll(-1);
+    expect(backward).toEqual({ targetY: 250, mode: "snap", postIndex: 0 });
+    expect(winScrollToSpy).not.toHaveBeenCalled();
+    expect(bodyScrollToMock).toHaveBeenNthCalledWith(2, {
+      top: 250,
+      left: 0,
+      behavior: "smooth",
+    });
+  });
+
+  it("keeps returning null when html overflow is not locked even if body has overflow-y auto", () => {
+    setViewport(1280, 800, 0, 2400);
+    document.body.style.overflowY = "auto";
+    setContainerScrollMetrics(document.body, {
+      clientHeight: 800,
+      clientWidth: 1280,
+      scrollHeight: 2400,
+      scrollTop: 0,
+    });
+    mockRect(document.body, { left: 0, top: 0, width: 1280, height: 800 });
+
+    expect(detectScrollContainer(document, window, "example.com")).toBeNull();
+  });
+
+  it("prefers an inner scrollable main container over document.body when html overflow is locked", () => {
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflowY = "auto";
+    document.body.style.height = "100vh";
+    setContainerScrollMetrics(document.body, {
+      clientHeight: 800,
+      clientWidth: 1280,
+      scrollHeight: 860,
+      scrollTop: 0,
+    });
+    mockRect(document.body, { left: 0, top: 0, width: 1280, height: 800 });
+
+    const main = document.createElement("main");
+    main.style.overflowY = "auto";
+    setContainerScrollMetrics(main, {
+      clientHeight: 740,
+      clientWidth: 900,
+      scrollHeight: 2400,
+      scrollTop: 0,
+    });
+    mockRect(main, { left: 190, top: 60, width: 900, height: 740 });
+    document.body.appendChild(main);
+
+    expect(detectScrollContainer(document, window, "example.com")).toBe(main);
   });
 });
