@@ -17,7 +17,7 @@
     - Unit/smoke tests trong `tests/guard.test.ts` (input, Shadow DOM, ARIA roles, IME, modifiers, fullscreen, repeat throttle) pass.
     - Chạy `npm run typecheck && npm run lint && npm test && npm run build` pass không lỗi.
 
-### [ ] T02 — Thuật toán nhận diện bài viết chung & Căn khung thông minh (Bài ngắn, Bài dài, Sticky Header)
+### [x] T02 — Thuật toán nhận diện bài viết chung & Căn khung thông minh (Bài ngắn, Bài dài, Sticky Header)
 - **Mô tả lát cắt**: Xây dựng lõi phát hiện bài viết chung trong `src/content/detector.ts` (tìm `<article>`, `[role="article"]`, heuristic danh sách card lặp lại, lọc ẩn/kích thước nhỏ, loại node con lồng nhau, tự đo `stickyHeaderHeight`) và lõi tính toán cuộn trong `src/content/scroller.ts` (căn giữa/căn trên cho bài vừa khung dưới sticky header; xử lý bài dài hơn khung bằng cách căn đỉnh rồi cuộn từng nấc ~75% tới đáy bài trước khi sang bài kế và lùi tương ứng với `Shift + Space`; theo dõi `pendingTargetY` chống kẹt khi bấm nhanh liên tiếp; tự fallback cuộn 50% nếu trang không có bài viết), nối vào `src/content/index.ts` kèm unit/DOM tests.
 - **Depends on**: T01
 - **Files (~5 files)**: `src/content/detector.ts`, `src/content/scroller.ts`, `src/content/index.ts`, `tests/detector.test.ts`, `tests/scroller.test.ts`
