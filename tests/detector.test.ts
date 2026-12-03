@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  MAX_CONTAINER_CHECKS,
   detectPosts,
   detectStickyHeaderHeight,
   removeNestedElements,
@@ -304,6 +305,217 @@ describe("detector: detectPosts", () => {
     document.body.appendChild(essay);
 
     expect(detectPosts(document, window)).toEqual([]);
+  });
+
+  it("prioritizes [role='feed'] before [role='main'] and ignores feeds inside complementary or dialog", () => {
+    const complementary = document.createElement("aside");
+    complementary.setAttribute("role", "complementary");
+    const sidebarFeed = document.createElement("div");
+    sidebarFeed.setAttribute("role", "feed");
+    mockRect(sidebarFeed, { top: 60, width: 320, height: 800 });
+    for (let i = 0; i < 2; i += 1) {
+      const card = document.createElement("div");
+      card.className = "sidebar-card";
+      card.textContent = `Sidebar ${i}`;
+      sidebarFeed.appendChild(card);
+      mockRect(card, { top: 80 + i * 200, width: 300, height: 180 });
+    }
+    complementary.appendChild(sidebarFeed);
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const dialogFeed = document.createElement("div");
+    dialogFeed.setAttribute("role", "feed");
+    mockRect(dialogFeed, { top: 100, width: 500, height: 600 });
+    for (let i = 0; i < 2; i += 1) {
+      const card = document.createElement("div");
+      card.className = "dialog-card";
+      card.textContent = `Dialog ${i}`;
+      dialogFeed.appendChild(card);
+      mockRect(card, { top: 120 + i * 200, width: 480, height: 180 });
+    }
+    dialog.appendChild(dialogFeed);
+
+    const main = document.createElement("div");
+    main.setAttribute("role", "main");
+    mockRect(main, { top: 60, width: 700, height: 2400 });
+
+    // Create > MAX_CONTAINER_CHECKS decoy nodes before the real [role="feed"]
+    const decoyWrapper = document.createElement("div");
+    for (let i = 0; i < MAX_CONTAINER_CHECKS + 20; i += 1) {
+      const decoy = document.createElement("div");
+      decoyWrapper.appendChild(decoy);
+    }
+
+    const realFeed = document.createElement("div");
+    realFeed.setAttribute("role", "feed");
+    mockRect(realFeed, { top: 300, width: 680, height: 1200 });
+    const feedPosts: Element[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const card = document.createElement("div");
+      card.className = "feed-item";
+      card.textContent = `Feed item ${i}`;
+      realFeed.appendChild(card);
+      mockRect(card, { top: 320 + i * 260, width: 640, height: 220 });
+      feedPosts.push(card);
+    }
+
+    main.append(decoyWrapper, realFeed);
+    document.body.append(complementary, dialog, main);
+
+    expect(detectPosts(document, window).map((p) => p.element)).toEqual(
+      feedPosts,
+    );
+  });
+
+  it("groups direct <div> children inside [role='feed'] even with distinct or missing classes while rejecting horizontal/empty rows", () => {
+    const feed = document.createElement("div");
+    feed.setAttribute("role", "feed");
+    mockRect(feed, { top: 100, width: 700, height: 1200 });
+
+    const post1 = document.createElement("div");
+    post1.className = "obf_a1";
+    post1.textContent = "Post without shared class 1";
+
+    const post2 = document.createElement("div");
+    post2.className = "obf_b2";
+    post2.textContent = "Post without shared class 2";
+
+    const post3 = document.createElement("div");
+    post3.textContent = "Classless feed post 3";
+
+    const emptyPlaceholder = document.createElement("div");
+    const undersized = document.createElement("div");
+    undersized.textContent = "Tiny separator";
+
+    feed.append(post1, emptyPlaceholder, undersized, post2, post3);
+    document.body.appendChild(feed);
+
+    mockRect(post1, { top: 120, width: 680, height: 240 });
+    mockRect(emptyPlaceholder, { top: 380, width: 680, height: 180 });
+    mockRect(undersized, { top: 570, width: 680, height: 40 });
+    mockRect(post2, { top: 620, width: 680, height: 260 });
+    mockRect(post3, { top: 900, width: 680, height: 220 });
+
+    expect(detectPosts(document, window).map((p) => p.element)).toEqual([
+      post1,
+      post2,
+      post3,
+    ]);
+
+    // Horizontal children inside [role="feed"] must still be rejected
+    document.body.innerHTML = "";
+    const horizontalFeed = document.createElement("div");
+    horizontalFeed.setAttribute("role", "feed");
+    mockRect(horizontalFeed, { top: 100, width: 700, height: 300 });
+    for (let i = 0; i < 3; i += 1) {
+      const tile = document.createElement("div");
+      tile.textContent = `Horizontal tile ${i}`;
+      horizontalFeed.appendChild(tile);
+      mockRect(tile, { left: i * 240, top: 110, width: 250, height: 180 });
+    }
+    document.body.appendChild(horizontalFeed);
+
+    expect(detectPosts(document, window)).toEqual([]);
+  });
+
+  it("does not short-circuit on a single stray [role='article'] when a real feed exists, while keeping single-post fallback and adapter filters", () => {
+    // Case 1: 1 stray [role="feed"] [role="article"] at bottom must not block >= 2 [role="main"] [role="article"]
+    const main = document.createElement("div");
+    main.setAttribute("role", "main");
+    mockRect(main, { top: 60, width: 700, height: 2000 });
+
+    const mainPost1 = document.createElement("div");
+    mainPost1.setAttribute("role", "article");
+    mainPost1.textContent = "Main post 1";
+    const mainPost2 = document.createElement("div");
+    mainPost2.setAttribute("role", "article");
+    mainPost2.textContent = "Main post 2";
+
+    const feedWithStray = document.createElement("div");
+    feedWithStray.setAttribute("role", "feed");
+    const strayArticle = document.createElement("div");
+    strayArticle.setAttribute("role", "article");
+    strayArticle.textContent = "Stray bottom article";
+    feedWithStray.appendChild(strayArticle);
+
+    main.append(mainPost1, mainPost2, feedWithStray);
+    document.body.appendChild(main);
+
+    mockRect(mainPost1, { top: 100, width: 640, height: 260 });
+    mockRect(mainPost2, { top: 400, width: 640, height: 260 });
+    mockRect(strayArticle, { top: 1600, width: 640, height: 220 });
+
+    expect(
+      detectPosts(document, window, { hostname: "www.facebook.com" }).map(
+        (p) => p.element,
+      ),
+    ).toEqual([mainPost1, mainPost2, strayArticle]);
+
+    // Case 2: 1 stray [role="article"] inside [role="feed"] must not block >= 2 real [role="feed"] > div posts,
+    // and adapter-filtered comments must not leak into semantic fallback
+    document.body.innerHTML = "";
+    const fbMain = document.createElement("div");
+    fbMain.setAttribute("role", "main");
+    const fbFeed = document.createElement("div");
+    fbFeed.setAttribute("role", "feed");
+    mockRect(fbMain, { top: 60, width: 700, height: 4200 });
+    mockRect(fbFeed, { top: 200, width: 680, height: 3800 });
+
+    const realDiv1 = document.createElement("div");
+    realDiv1.className = "x1";
+    realDiv1.textContent = "Real FB post 1";
+    const comment1 = document.createElement("div");
+    comment1.setAttribute("role", "article");
+    comment1.setAttribute("aria-label", "Comment by Alice");
+    comment1.textContent = "Filtered comment 1";
+    realDiv1.appendChild(comment1);
+
+    const realDiv2 = document.createElement("div");
+    realDiv2.className = "x2";
+    realDiv2.textContent = "Real FB post 2";
+    const comment2 = document.createElement("div");
+    comment2.setAttribute("role", "article");
+    comment2.setAttribute("aria-label", "Bình luận của Nam");
+    comment2.textContent = "Filtered comment 2";
+    realDiv2.appendChild(comment2);
+
+    const strayBottomPost = document.createElement("div");
+    const strayInnerArticle = document.createElement("div");
+    strayInnerArticle.setAttribute("role", "article");
+    strayInnerArticle.textContent = "Stray bottom article card";
+    strayBottomPost.appendChild(strayInnerArticle);
+
+    fbFeed.append(realDiv1, realDiv2, strayBottomPost);
+    fbMain.appendChild(fbFeed);
+    document.body.appendChild(fbMain);
+
+    mockRect(realDiv1, { top: 220, width: 640, height: 300 });
+    mockRect(comment1, { top: 420, width: 600, height: 80 });
+    mockRect(realDiv2, { top: 560, width: 640, height: 300 });
+    mockRect(comment2, { top: 760, width: 600, height: 80 });
+    mockRect(strayBottomPost, { top: 3600, width: 640, height: 280 });
+    mockRect(strayInnerArticle, { top: 3600, width: 640, height: 280 });
+
+    expect(
+      detectPosts(document, window, { hostname: "www.facebook.com" }).map(
+        (p) => p.element,
+      ),
+    ).toEqual([realDiv1, realDiv2, strayBottomPost]);
+
+    // Case 3: Single post fallback is still preserved on adapter permalink pages
+    document.body.innerHTML = "";
+    const singleUnit = document.createElement("div");
+    singleUnit.setAttribute("data-pagelet", "FeedUnit_0");
+    singleUnit.textContent = "Single Facebook permalink post";
+    document.body.appendChild(singleUnit);
+    mockRect(singleUnit, { top: 120, width: 640, height: 420 });
+
+    expect(
+      detectPosts(document, window, { hostname: "www.facebook.com" }).map(
+        (p) => p.element,
+      ),
+    ).toEqual([singleUnit]);
   });
 });
 

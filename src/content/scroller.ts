@@ -12,6 +12,7 @@ export const BOTTOM_VISIBILITY_TOLERANCE = 24;
 export const TOP_VISIBILITY_TOLERANCE = 24;
 export const RAPID_PRESS_WINDOW_MS = 450;
 export const POSITION_EPSILON = 2;
+export const MAX_SNAP_GAP_RATIO = 1;
 
 export type AlignMode = "center" | "top";
 export type ScrollBehaviorMode = "smooth" | "instant";
@@ -120,6 +121,7 @@ export function computeNextScrollTarget(
     1,
     Math.round(usableHeight * FALLBACK_VIEWPORT_RATIO),
   );
+  const maxUnseenGap = usableHeight * MAX_SNAP_GAP_RATIO;
   const viewportTop = currentY + usableTop;
   const viewportBottom = currentY + viewportHeight;
 
@@ -175,6 +177,18 @@ export function computeNextScrollTarget(
       }
       const target = entryDown(post);
       if (target > currentY + POSITION_EPSILON) {
+        if (post.top > viewportBottom + maxUnseenGap) {
+          const fallbackTarget = clampY(
+            Math.min(currentY + fallbackStep, target),
+          );
+          if (fallbackTarget > currentY + POSITION_EPSILON) {
+            return {
+              targetY: fallbackTarget,
+              mode: "fallback",
+              postIndex: null,
+            };
+          }
+        }
         return { targetY: target, mode: "snap", postIndex: i };
       }
     }
@@ -223,6 +237,18 @@ export function computeNextScrollTarget(
     }
     const target = entryUp(post);
     if (target < currentY - POSITION_EPSILON) {
+      if (post.bottom < viewportTop - maxUnseenGap) {
+        const fallbackTarget = clampY(
+          Math.max(currentY - fallbackStep, target),
+        );
+        if (fallbackTarget < currentY - POSITION_EPSILON) {
+          return {
+            targetY: fallbackTarget,
+            mode: "fallback",
+            postIndex: null,
+          };
+        }
+      }
       return { targetY: target, mode: "snap", postIndex: i };
     }
   }

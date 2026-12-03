@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  MAX_SNAP_GAP_RATIO,
   type PostMetrics,
   type ViewportMetrics,
   computeNextScrollTarget,
@@ -267,6 +268,144 @@ describe("scroller: computeNextScrollTarget", () => {
       mode: "fallback",
       postIndex: null,
     });
+  });
+
+  it("guards against jumping over more than 1 usableHeight of unseen content forward and backward", () => {
+    expect(MAX_SNAP_GAP_RATIO).toBe(1);
+
+    const farBottomPost: PostMetrics[] = [
+      { top: 4000, bottom: 4300, height: 300 },
+    ];
+    const viewportNoHeader: Omit<ViewportMetrics, "scrollY"> = {
+      viewportHeight: 800,
+      maxScrollY: 4500,
+      stickyHeaderHeight: 0,
+    };
+
+    // Forward from scrollY=0: viewportBottom=800, maxUnseenGap=800 -> post.top (4000) > 1600 -> fallback steps of 400
+    let y = 0;
+    const steps: Array<[number, string, number | null]> = [];
+    for (let i = 0; i < 7; i += 1) {
+      const plan = computeNextScrollTarget(
+        farBottomPost,
+        { ...viewportNoHeader, scrollY: y },
+        1,
+        "center",
+      );
+      steps.push([plan.targetY, plan.mode, plan.postIndex]);
+      y = plan.targetY;
+    }
+
+    // At scrollY=2400, viewportBottom=3200, 3200 + 800 = 4000 >= post.top -> snaps to 4000 - 250 = 3750
+    expect(steps).toEqual([
+      [400, "fallback", null],
+      [800, "fallback", null],
+      [1200, "fallback", null],
+      [1600, "fallback", null],
+      [2000, "fallback", null],
+      [2400, "fallback", null],
+      [3750, "snap", 0],
+    ]);
+
+    // With sticky header (60px): usableHeight=740, fallbackStep=370
+    expect(
+      computeNextScrollTarget(
+        farBottomPost,
+        {
+          scrollY: 0,
+          viewportHeight: 800,
+          maxScrollY: 4500,
+          stickyHeaderHeight: 60,
+        },
+        1,
+        "center",
+      ),
+    ).toEqual({
+      targetY: 370,
+      mode: "fallback",
+      postIndex: null,
+    });
+
+    // Normal gap below Composer + Stories (top=1200 <= 800 + 800) still snaps directly
+    expect(
+      computeNextScrollTarget(
+        [{ top: 1200, bottom: 1500, height: 300 }],
+        { ...viewportNoHeader, scrollY: 0 },
+        1,
+        "center",
+      ),
+    ).toEqual({
+      targetY: 950,
+      mode: "snap",
+      postIndex: 0,
+    });
+
+    // Backward from scrollY=3000 with stray post at top (bottom=400)
+    const farTopPost: PostMetrics[] = [{ top: 100, bottom: 400, height: 300 }];
+    let backY = 3000;
+    const backSteps: Array<[number, string, number | null]> = [];
+    for (let i = 0; i < 6; i += 1) {
+      const plan = computeNextScrollTarget(
+        farTopPost,
+        { ...viewportNoHeader, scrollY: backY },
+        -1,
+        "center",
+      );
+      backSteps.push([plan.targetY, plan.mode, plan.postIndex]);
+      backY = plan.targetY;
+    }
+
+    // At scrollY=1200, viewportTop=1200, 1200 - 800 = 400 <= post.bottom -> snaps to 0
+    expect(backSteps).toEqual([
+      [2600, "fallback", null],
+      [2200, "fallback", null],
+      [1800, "fallback", null],
+      [1400, "fallback", null],
+      [1000, "fallback", null],
+      [0, "snap", 0],
+    ]);
+
+    // Exact forward boundary: viewportBottom (800) + usableHeight (800) = 1600
+    expect(
+      computeNextScrollTarget(
+        [{ top: 1600, bottom: 1900, height: 300 }],
+        { ...viewportNoHeader, scrollY: 0 },
+        1,
+        "center",
+      ),
+    ).toEqual({ targetY: 1350, mode: "snap", postIndex: 0 });
+    expect(
+      computeNextScrollTarget(
+        [{ top: 1601, bottom: 1901, height: 300 }],
+        { ...viewportNoHeader, scrollY: 0 },
+        1,
+        "center",
+      ),
+    ).toEqual({ targetY: 400, mode: "fallback", postIndex: null });
+
+    // Exact backward boundary with 60px header: viewportTop (2060) - usableHeight (740) = 1320
+    const stickyViewport: ViewportMetrics = {
+      scrollY: 2000,
+      viewportHeight: 800,
+      maxScrollY: 4000,
+      stickyHeaderHeight: 60,
+    };
+    expect(
+      computeNextScrollTarget(
+        [{ top: 1020, bottom: 1320, height: 300 }],
+        stickyViewport,
+        -1,
+        "center",
+      ),
+    ).toEqual({ targetY: 740, mode: "snap", postIndex: 0 });
+    expect(
+      computeNextScrollTarget(
+        [{ top: 1019, bottom: 1319, height: 300 }],
+        stickyViewport,
+        -1,
+        "center",
+      ),
+    ).toEqual({ targetY: 1630, mode: "fallback", postIndex: null });
   });
 });
 
