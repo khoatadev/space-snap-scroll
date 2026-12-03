@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Space Snap Scroll",
+  "version": "0.1.0",
+  "description": "Smart post-snap scrolling with Space and Shift+Space.",
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "space-snap-scroll@local.dev",
+      "strict_min_version": "128.0"
+    }
+  }
+}
