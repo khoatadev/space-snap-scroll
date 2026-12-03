@@ -3,7 +3,7 @@
 > **Trạng thái**: `[ ]` Chưa làm · `[~]` Đang làm · `[x]` Hoàn thành
 > **Tài liệu liên quan**: [SPEC.md](./SPEC.md) · [AGENTS.md](./AGENTS.md)
 
-### [ ] T01 — Walking Skeleton: Khung MV3 (Zen/Firefox) & Bắt phím Space an toàn
+### [x] T01 — Walking Skeleton: Khung MV3 (Zen/Firefox) & Bắt phím Space an toàn
 - **Mô tả lát cắt**: Khởi tạo khung dự án tối thiểu (`package.json`, `tsconfig.json`, `eslint.config.js`, `vitest.config.ts`, `scripts/build.mjs` build `dist/content.js` dạng IIFE độc lập, `public/manifest.json` chuẩn Firefox/Zen MV3 bỏ qua icon/popup ở bước skeleton để tránh broken ref) và nối luồng sống đầu-cuối: `src/content/guard.ts` (lọc an toàn input/textarea/select/button/a/summary/video/audio/contenteditable/Shadow DOM/ARIA roles/IME/fullscreen/modifiers + throttle `event.repeat`) + `src/content/index.ts` (lắng nghe `Space` / `Shift + Space` thực hiện cuộn mượt 50% viewport) kèm unit/smoke tests trong `tests/guard.test.ts`.
 - **Depends on**: None
 - **Files (~9 files)**: `package.json`, `tsconfig.json`, `eslint.config.js`, `vitest.config.ts`, `scripts/build.mjs`, `public/manifest.json`, `src/content/guard.ts`, `src/content/index.ts`, `tests/guard.test.ts`
