@@ -1,0 +1,652 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  getSiteAdapter,
+  matchesDomain,
+  normalizeHostname,
+} from "../src/content/adapters";
+import {
+  detectPosts,
+  detectScrollContainer,
+  detectStickyHeaderHeight,
+} from "../src/content/detector";
+import { shouldInterceptSpace } from "../src/content/guard";
+import { createSpaceScroller } from "../src/content/scroller";
+
+function mockRect(
+  el: Element,
+  rect: { left?: number; top: number; width: number; height: number },
+): void {
+  const left = rect.left ?? 0;
+  const right = left + rect.width;
+  const bottom = rect.top + rect.height;
+  vi.spyOn(el, "getBoundingClientRect").mockReturnValue({
+    x: left,
+    y: rect.top,
+    left,
+    top: rect.top,
+    width: rect.width,
+    height: rect.height,
+    right,
+    bottom,
+    toJSON: (): Record<string, number> => ({
+      x: left,
+      y: rect.top,
+      left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      right,
+      bottom,
+    }),
+  } as DOMRect);
+}
+
+function setViewport(
+  width: number,
+  height: number,
+  scrollY = 0,
+  docScrollHeight = 800,
+): void {
+  Object.defineProperty(window, "innerWidth", {
+    value: width,
+    configurable: true,
+  });
+  Object.defineProperty(window, "innerHeight", {
+    value: height,
+    configurable: true,
+  });
+  Object.defineProperty(window, "scrollY", {
+    value: scrollY,
+    configurable: true,
+  });
+  Object.defineProperty(document.documentElement, "scrollHeight", {
+    value: docScrollHeight,
+    configurable: true,
+  });
+}
+
+function setContainerScrollMetrics(
+  el: Element,
+  metrics: {
+    clientHeight: number;
+    clientWidth: number;
+    scrollHeight: number;
+    scrollTop?: number;
+    scrollLeft?: number;
+    clientTop?: number;
+  },
+): void {
+  Object.defineProperty(el, "clientHeight", {
+    value: metrics.clientHeight,
+    configurable: true,
+  });
+  Object.defineProperty(el, "clientWidth", {
+    value: metrics.clientWidth,
+    configurable: true,
+  });
+  Object.defineProperty(el, "scrollHeight", {
+    value: metrics.scrollHeight,
+    configurable: true,
+  });
+  Object.defineProperty(el, "scrollTop", {
+    value: metrics.scrollTop ?? 0,
+    writable: true,
+    configurable: true,
+  });
+  Object.defineProperty(el, "scrollLeft", {
+    value: metrics.scrollLeft ?? 0,
+    writable: true,
+    configurable: true,
+  });
+  Object.defineProperty(el, "clientTop", {
+    value: metrics.clientTop ?? 0,
+    configurable: true,
+  });
+}
+
+describe("adapters: hostname normalization & site matching", () => {
+  it("normalizes hostnames and matches subdomains while rejecting lookalike domains", () => {
+    expect(normalizeHostname("  WWW.Facebook.COM. ")).toBe("facebook.com");
+    expect(matchesDomain("m.facebook.com", "facebook.com")).toBe(true);
+    expect(matchesDomain("old.reddit.com", "reddit.com")).toBe(true);
+    expect(matchesDomain("mobile.twitter.com", "twitter.com")).toBe(true);
+    expect(matchesDomain("notfacebook.com", "facebook.com")).toBe(false);
+    expect(matchesDomain("myx.com", "x.com")).toBe(false);
+
+    expect(getSiteAdapter("www.facebook.com")?.id).toBe("facebook");
+    expect(getSiteAdapter("m.facebook.com")?.id).toBe("facebook");
+    expect(getSiteAdapter("x.com")?.id).toBe("x");
+    expect(getSiteAdapter("mobile.twitter.com")?.id).toBe("x");
+    expect(getSiteAdapter("old.reddit.com")?.id).toBe("reddit");
+    expect(getSiteAdapter("www.threads.net")?.id).toBe("threads");
+    expect(getSiteAdapter("threads.com")?.id).toBe("threads");
+    expect(getSiteAdapter("m.linkedin.com")?.id).toBe("linkedin");
+    expect(getSiteAdapter("example.com")).toBeNull();
+  });
+});
+
+describe("adapters: social platform post selectors & filters", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    document.documentElement.style.overflowY = "";
+    document.body.style.overflowY = "";
+    setViewport(1280, 800, 0, 2400);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("matches Facebook FeedUnit posts while filtering nested comments, loading placeholders, and sidebars", () => {
+    const feed = document.createElement("div");
+    feed.setAttribute("role", "feed");
+
+    const unit1 = document.createElement("div");
+    unit1.setAttribute("data-pagelet", "FeedUnit_0");
+    const postArticle1 = document.createElement("div");
+    postArticle1.setAttribute("role", "article");
+    postArticle1.textContent = "Facebook post one";
+    const nestedComment = document.createElement("div");
+    nestedComment.setAttribute("role", "article");
+    nestedComment.setAttribute("aria-label", "Comment by Alice");
+    nestedComment.textContent = "Nested comment";
+    postArticle1.appendChild(nestedComment);
+    unit1.appendChild(postArticle1);
+
+    const loadingUnit = document.createElement("div");
+    loadingUnit.setAttribute("data-pagelet", "FeedUnit_loading");
+    loadingUnit.setAttribute("data-visualcompletion", "loading-state");
+    loadingUnit.textContent = "Loading";
+
+    const emptyUnit = document.createElement("div");
+    emptyUnit.setAttribute("data-pagelet", "FeedUnit_empty");
+
+    const unit2 = document.createElement("div");
+    unit2.setAttribute("data-pagelet", "FeedUnit_1");
+    unit2.textContent = "Facebook post two";
+
+    const sidebar = document.createElement("aside");
+    sidebar.setAttribute("role", "complementary");
+    const sidebarCard = document.createElement("div");
+    sidebarCard.setAttribute("data-pagelet", "FeedUnit_ad");
+    sidebarCard.textContent = "Sponsored sidebar";
+    sidebar.appendChild(sidebarCard);
+
+    feed.append(unit1, loadingUnit, emptyUnit, unit2);
+    document.body.append(feed, sidebar);
+
+    mockRect(unit1, { top: 100, width: 620, height: 320 });
+    mockRect(postArticle1, { top: 100, width: 620, height: 320 });
+    mockRect(nestedComment, { top: 320, width: 580, height: 90 });
+    mockRect(loadingUnit, { top: 440, width: 620, height: 200 });
+    mockRect(emptyUnit, { top: 660, width: 620, height: 180 });
+    mockRect(unit2, { top: 860, width: 620, height: 280 });
+    mockRect(sidebarCard, { top: 100, width: 320, height: 260 });
+
+    const feedUnitPosts = detectPosts(document, window, {
+      hostname: "www.facebook.com",
+    });
+    expect(feedUnitPosts.map((p) => p.element)).toEqual([unit1, unit2]);
+
+    // Fallback to [role="feed"] [role="article"] when FeedUnit_ is absent
+    document.body.innerHTML = "";
+    const feed2 = document.createElement("div");
+    feed2.setAttribute("role", "feed");
+
+    const fbPost1 = document.createElement("div");
+    fbPost1.setAttribute("role", "article");
+    fbPost1.textContent = "Main post 1";
+    const nestedFbComment = document.createElement("div");
+    nestedFbComment.setAttribute("role", "article");
+    nestedFbComment.textContent = "Reply inside post";
+    fbPost1.appendChild(nestedFbComment);
+
+    const standaloneCommentEn = document.createElement("div");
+    standaloneCommentEn.setAttribute("role", "article");
+    standaloneCommentEn.setAttribute("aria-label", "Comment by Alice");
+    standaloneCommentEn.textContent = "Standalone English comment";
+
+    const standaloneCommentVi = document.createElement("div");
+    standaloneCommentVi.setAttribute("role", "article");
+    standaloneCommentVi.setAttribute("aria-label", "Bình luận của Nam");
+    standaloneCommentVi.textContent = "Bình luận tiếng Việt";
+
+    const fbPost2 = document.createElement("div");
+    fbPost2.setAttribute("role", "article");
+    fbPost2.textContent = "Main post 2";
+
+    feed2.append(
+      fbPost1,
+      standaloneCommentEn,
+      standaloneCommentVi,
+      fbPost2,
+    );
+    document.body.appendChild(feed2);
+
+    mockRect(fbPost1, { top: 80, width: 600, height: 300 });
+    mockRect(nestedFbComment, { top: 260, width: 560, height: 90 });
+    mockRect(standaloneCommentEn, { top: 400, width: 560, height: 100 });
+    mockRect(standaloneCommentVi, { top: 520, width: 560, height: 100 });
+    mockRect(fbPost2, { top: 640, width: 600, height: 280 });
+
+    const roleArticlePosts = detectPosts(document, window, {
+      hostname: "m.facebook.com",
+    });
+    expect(roleArticlePosts.map((p) => p.element)).toEqual([fbPost1, fbPost2]);
+  });
+
+  it("matches X/Twitter tweets while ignoring sidebar articles and empty skeletons", () => {
+    const primary = document.createElement("div");
+    primary.setAttribute("data-testid", "primaryColumn");
+
+    const tweet1 = document.createElement("article");
+    tweet1.setAttribute("data-testid", "tweet");
+    tweet1.textContent = "First tweet";
+
+    const emptyTweet = document.createElement("article");
+    emptyTweet.setAttribute("data-testid", "tweet");
+
+    const tweet2 = document.createElement("article");
+    tweet2.setAttribute("data-testid", "tweet");
+    const mediaImg = document.createElement("img");
+    tweet2.appendChild(mediaImg);
+
+    const sidebar = document.createElement("div");
+    sidebar.setAttribute("data-testid", "sidebarColumn");
+    const sidebarTweet = document.createElement("article");
+    sidebarTweet.setAttribute("data-testid", "tweet");
+    sidebarTweet.textContent = "Sidebar promo";
+    sidebar.appendChild(sidebarTweet);
+
+    primary.append(tweet1, emptyTweet, tweet2);
+    document.body.append(primary, sidebar);
+
+    mockRect(tweet1, { top: 100, width: 600, height: 180 });
+    mockRect(emptyTweet, { top: 300, width: 600, height: 180 });
+    mockRect(tweet2, { top: 500, width: 600, height: 240 });
+    mockRect(sidebarTweet, { top: 120, width: 320, height: 180 });
+
+    expect(
+      detectPosts(document, window, { hostname: "x.com" }).map((p) => p.element),
+    ).toEqual([tweet1, tweet2]);
+    expect(
+      detectPosts(document, window, { hostname: "twitter.com" }).map(
+        (p) => p.element,
+      ),
+    ).toEqual([tweet1, tweet2]);
+  });
+
+  it("matches Reddit shreddit, post-container, and old Reddit posts while excluding comments and protecting Shadow DOM composer input", () => {
+    const post1 = document.createElement("shreddit-post");
+    const shadow1 = post1.attachShadow({ mode: "open" });
+    const shadowBody = document.createElement("div");
+    shadowBody.textContent = "Reddit shadow post 1";
+    shadow1.appendChild(shadowBody);
+
+    const comment = document.createElement("shreddit-comment");
+    const nestedArticle = document.createElement("div");
+    nestedArticle.setAttribute("role", "article");
+    nestedArticle.textContent = "Comment body";
+    comment.appendChild(nestedArticle);
+
+    const composer = document.createElement("shreddit-composer");
+    const composerShadow = composer.attachShadow({ mode: "open" });
+    const composerInput = document.createElement("div");
+    composerInput.setAttribute("contenteditable", "true");
+    composerInput.tabIndex = 0;
+    composerShadow.appendChild(composerInput);
+
+    const post2 = document.createElement("shreddit-post");
+    post2.textContent = "Reddit post 2";
+
+    document.body.append(post1, comment, composer, post2);
+    mockRect(post1, { top: 80, width: 700, height: 320 });
+    mockRect(comment, { top: 420, width: 680, height: 160 });
+    mockRect(nestedArticle, { top: 430, width: 660, height: 140 });
+    mockRect(post2, { top: 620, width: 700, height: 280 });
+
+    expect(
+      detectPosts(document, window, { hostname: "www.reddit.com" }).map(
+        (p) => p.element,
+      ),
+    ).toEqual([post1, post2]);
+
+    composerInput.focus();
+    const spaceInComposer = new KeyboardEvent("keydown", {
+      key: " ",
+      code: "Space",
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    expect(shouldInterceptSpace(spaceInComposer, document)).toBe(false);
+
+    // New Reddit [data-testid="post-container"]
+    document.body.innerHTML = "";
+    const container1 = document.createElement("div");
+    container1.setAttribute("data-testid", "post-container");
+    container1.textContent = "New Reddit 1";
+    const container2 = document.createElement("div");
+    container2.setAttribute("data-testid", "post-container");
+    container2.textContent = "New Reddit 2";
+    const commentBox = document.createElement("div");
+    commentBox.setAttribute("data-testid", "comment");
+    const nestedInComment = document.createElement("div");
+    nestedInComment.setAttribute("data-testid", "post-container");
+    nestedInComment.textContent = "Quoted inside comment";
+    commentBox.appendChild(nestedInComment);
+    document.body.append(container1, commentBox, container2);
+
+    mockRect(container1, { top: 80, width: 640, height: 260 });
+    mockRect(nestedInComment, { top: 360, width: 600, height: 120 });
+    mockRect(container2, { top: 500, width: 640, height: 260 });
+
+    expect(
+      detectPosts(document, window, { hostname: "reddit.com" }).map(
+        (p) => p.element,
+      ),
+    ).toEqual([container1, container2]);
+
+    // Old Reddit #siteTable > .thing.link excluding .thing.comment
+    document.body.innerHTML = "";
+    const siteTable = document.createElement("div");
+    siteTable.id = "siteTable";
+    const link1 = document.createElement("div");
+    link1.className = "thing link";
+    link1.textContent = "Old Reddit 1";
+    const oldComment = document.createElement("div");
+    oldComment.className = "thing comment";
+    oldComment.textContent = "Old Reddit comment";
+    const link2 = document.createElement("div");
+    link2.className = "thing link";
+    link2.textContent = "Old Reddit 2";
+    siteTable.append(link1, oldComment, link2);
+    document.body.appendChild(siteTable);
+
+    mockRect(link1, { top: 60, width: 800, height: 120 });
+    mockRect(oldComment, { top: 200, width: 800, height: 120 });
+    mockRect(link2, { top: 340, width: 800, height: 120 });
+
+    expect(
+      detectPosts(document, window, { hostname: "old.reddit.com" }).map(
+        (p) => p.element,
+      ),
+    ).toEqual([link1, link2]);
+  });
+
+  it("matches Threads pressable containers while deduplicating nested quotes and skipping nav chrome", () => {
+    const header = document.createElement("header");
+    const navPressable = document.createElement("div");
+    navPressable.setAttribute("data-pressable-container", "true");
+    navPressable.textContent = "Home";
+    header.appendChild(navPressable);
+
+    const main = document.createElement("main");
+    const thread1 = document.createElement("div");
+    thread1.setAttribute("data-pressable-container", "true");
+    thread1.textContent = "Thread post 1";
+    const quoted = document.createElement("div");
+    quoted.setAttribute("data-pressable-container", "true");
+    quoted.textContent = "Quoted thread";
+    thread1.appendChild(quoted);
+
+    const thread2 = document.createElement("div");
+    thread2.setAttribute("data-pressable-container", "true");
+    thread2.textContent = "Thread post 2";
+
+    main.append(thread1, thread2);
+    document.body.append(header, main);
+
+    mockRect(navPressable, { top: 10, width: 220, height: 80 });
+    mockRect(thread1, { top: 100, width: 600, height: 240 });
+    mockRect(quoted, { top: 200, width: 560, height: 110 });
+    mockRect(thread2, { top: 380, width: 600, height: 220 });
+
+    expect(
+      detectPosts(document, window, { hostname: "www.threads.net" }).map(
+        (p) => p.element,
+      ),
+    ).toEqual([thread1, thread2]);
+    expect(
+      detectPosts(document, window, { hostname: "threads.com" }).map(
+        (p) => p.element,
+      ),
+    ).toEqual([thread1, thread2]);
+  });
+
+  it("matches LinkedIn feed updates while excluding nested comments and empty placeholders", () => {
+    const update1 = document.createElement("div");
+    update1.setAttribute("data-view-name", "feed-full-update");
+    update1.textContent = "LinkedIn update 1";
+    const comment = document.createElement("div");
+    comment.className = "comments-comment-item";
+    comment.setAttribute("data-view-name", "feed-full-update");
+    comment.textContent = "Comment item";
+    update1.appendChild(comment);
+
+    const emptyUpdate = document.createElement("div");
+    emptyUpdate.setAttribute("data-view-name", "feed-full-update");
+
+    const update2 = document.createElement("div");
+    update2.setAttribute("data-view-name", "feed-full-update");
+    update2.textContent = "LinkedIn update 2";
+
+    document.body.append(update1, emptyUpdate, update2);
+    mockRect(update1, { top: 100, width: 560, height: 280 });
+    mockRect(comment, { top: 280, width: 520, height: 90 });
+    mockRect(emptyUpdate, { top: 400, width: 560, height: 200 });
+    mockRect(update2, { top: 620, width: 560, height: 260 });
+
+    expect(
+      detectPosts(document, window, { hostname: "www.linkedin.com" }).map(
+        (p) => p.element,
+      ),
+    ).toEqual([update1, update2]);
+
+    // Legacy urn / feed-shared-update-v2 selectors
+    document.body.innerHTML = "";
+    const legacy1 = document.createElement("div");
+    legacy1.className = "feed-shared-update-v2";
+    legacy1.textContent = "Legacy update 1";
+    const legacyComment = document.createElement("div");
+    legacyComment.className = "comments-comment-entity";
+    legacyComment.setAttribute("data-urn", "urn:li:activity:999");
+    legacyComment.textContent = "Nested entity";
+    legacy1.appendChild(legacyComment);
+
+    const legacy2 = document.createElement("div");
+    legacy2.setAttribute("data-urn", "urn:li:activity:12345");
+    legacy2.textContent = "Legacy update 2";
+
+    document.body.append(legacy1, legacy2);
+    mockRect(legacy1, { top: 80, width: 560, height: 240 });
+    mockRect(legacyComment, { top: 220, width: 520, height: 80 });
+    mockRect(legacy2, { top: 360, width: 560, height: 240 });
+
+    expect(
+      detectPosts(document, window, { hostname: "linkedin.com" }).map(
+        (p) => p.element,
+      ),
+    ).toEqual([legacy1, legacy2]);
+  });
+
+  it("falls back to generic post detection when a matched site DOM lacks adapter selectors", () => {
+    const main = document.createElement("main");
+    mockRect(main, { top: 40, width: 700, height: 900 });
+
+    const cards: Element[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const card = document.createElement("div");
+      card.className = "post-card";
+      card.textContent = `Generic fallback card ${i}`;
+      main.appendChild(card);
+      mockRect(card, { top: 60 + i * 240, width: 660, height: 200 });
+      cards.push(card);
+    }
+    document.body.appendChild(main);
+
+    const posts = detectPosts(document, window, {
+      hostname: "www.linkedin.com",
+    });
+    expect(posts.map((p) => p.element)).toEqual(cards);
+  });
+});
+
+describe("adapters & scroller: dynamic nested scroll container", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    document.documentElement.style.overflowY = "";
+    document.body.style.overflowY = "";
+    setViewport(1280, 800, 0, 800);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("detects main overflow-y container when document scrolling is locked and ignores smaller sidebars", () => {
+    document.documentElement.style.overflowY = "hidden";
+    document.body.style.overflowY = "hidden";
+
+    const sidebar = document.createElement("aside");
+    sidebar.style.overflowY = "auto";
+    setContainerScrollMetrics(sidebar, {
+      clientHeight: 700,
+      clientWidth: 300,
+      scrollHeight: 1600,
+    });
+    mockRect(sidebar, { left: 0, top: 60, width: 300, height: 700 });
+
+    const main = document.createElement("main");
+    main.style.overflowY = "auto";
+    setContainerScrollMetrics(main, {
+      clientHeight: 740,
+      clientWidth: 820,
+      scrollHeight: 3200,
+    });
+    mockRect(main, { left: 320, top: 60, width: 820, height: 740 });
+
+    document.body.append(sidebar, main);
+
+    expect(detectScrollContainer(document, window, "x.com")).toBe(main);
+  });
+
+  it("returns null for normal window-scrollable pages so window scrolling remains the default", () => {
+    setViewport(1280, 800, 0, 3000);
+
+    const main = document.createElement("main");
+    main.style.overflowY = "auto";
+    setContainerScrollMetrics(main, {
+      clientHeight: 700,
+      clientWidth: 800,
+      scrollHeight: 1200,
+      scrollTop: 0,
+    });
+    mockRect(main, { top: 60, width: 800, height: 700 });
+    document.body.appendChild(main);
+
+    expect(detectScrollContainer(document, window, "example.com")).toBeNull();
+  });
+
+  it("scrolls nested SPA container with accurate container-relative coordinates, internal sticky headers, rapid presses, and infinite scroll", () => {
+    document.documentElement.style.overflowY = "hidden";
+
+    // External app bar sits above <main> and should NOT be subtracted twice from container scroll space
+    const globalHeader = document.createElement("header");
+    globalHeader.style.position = "fixed";
+    mockRect(globalHeader, { top: 0, width: 1280, height: 60 });
+
+    const main = document.createElement("main");
+    main.style.overflowY = "auto";
+    setContainerScrollMetrics(main, {
+      clientHeight: 740,
+      clientWidth: 720,
+      scrollHeight: 4000,
+      scrollTop: 0,
+      scrollLeft: 12,
+    });
+    mockRect(main, { left: 200, top: 60, width: 720, height: 740 });
+
+    // Sticky sub-header inside <main> overlapping top 40px of container
+    const subHeader = document.createElement("div");
+    subHeader.style.position = "sticky";
+    mockRect(subHeader, { left: 200, top: 60, width: 720, height: 40 });
+
+    const t1 = document.createElement("article");
+    t1.setAttribute("data-testid", "tweet");
+    t1.textContent = "Tweet 1";
+    const t2 = document.createElement("article");
+    t2.setAttribute("data-testid", "tweet");
+    t2.textContent = "Tweet 2";
+
+    main.append(subHeader, t1, t2);
+    document.body.append(globalHeader, main);
+
+    // Viewport rect top = 460 -> inside container (top=60, scrollTop=0) => containerTop = 460 - 60 = 400
+    // usableTop = 40 (internal sticky), usableHeight = 700 -> center target = 400 - 40 - (700 - 200)/2 = 110
+    mockRect(t1, { left: 220, top: 460, width: 680, height: 200 });
+    // Viewport rect top = 960 -> containerTop = 900 -> center target = 900 - 40 - 250 = 610
+    mockRect(t2, { left: 220, top: 960, width: 680, height: 200 });
+
+    expect(detectStickyHeaderHeight(document, window, main)).toBe(40);
+
+    const winScrollToSpy = vi
+      .spyOn(window, "scrollTo")
+      .mockImplementation(() => {});
+    const mainScrollToMock = vi.fn();
+    Object.defineProperty(main, "scrollTo", {
+      value: mainScrollToMock,
+      configurable: true,
+    });
+
+    let nowMs = 1000;
+    const scroller = createSpaceScroller({
+      win: window,
+      doc: document,
+      hostname: "x.com",
+      now: (): number => nowMs,
+      rapidPressWindowMs: 450,
+    });
+
+    const p1 = scroller.scroll(1);
+    expect(p1).toEqual({ targetY: 110, mode: "snap", postIndex: 0 });
+    expect(winScrollToSpy).not.toHaveBeenCalled();
+    expect(mainScrollToMock).toHaveBeenNthCalledWith(1, {
+      top: 110,
+      left: 12,
+      behavior: "smooth",
+    });
+
+    // Rapid press before scrollTop finishes updating -> uses pendingTargetY = 110
+    nowMs = 1200;
+    const p2 = scroller.scroll(1);
+    expect(p2).toEqual({ targetY: 610, mode: "snap", postIndex: 1 });
+    expect(mainScrollToMock).toHaveBeenNthCalledWith(2, {
+      top: 610,
+      left: 12,
+      behavior: "smooth",
+    });
+
+    // Simulate container actually scrolled to 610 and infinite scroll appending t3
+    main.scrollTop = 610;
+    mockRect(t1, { left: 220, top: 460 - 610, width: 680, height: 200 });
+    mockRect(t2, { left: 220, top: 960 - 610, width: 680, height: 200 });
+
+    const t3 = document.createElement("article");
+    t3.setAttribute("data-testid", "tweet");
+    t3.textContent = "Infinite scroll Tweet 3";
+    main.appendChild(t3);
+    // Container-space top = 1400 -> viewport rect top = 1400 - 610 + 60 = 850
+    // center target = 1400 - 40 - 250 = 1110
+    mockRect(t3, { left: 220, top: 850, width: 680, height: 200 });
+    nowMs = 2000;
+
+    const p3 = scroller.scroll(1);
+    expect(p3).toEqual({ targetY: 1110, mode: "snap", postIndex: 2 });
+    expect(mainScrollToMock).toHaveBeenNthCalledWith(3, {
+      top: 1110,
+      left: 12,
+      behavior: "smooth",
+    });
+  });
+});

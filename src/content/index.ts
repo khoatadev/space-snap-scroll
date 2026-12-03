@@ -15,6 +15,7 @@ const LISTENER_ATTACHED_KEY = "__spaceSnapScrollAttached__";
 export interface SpaceHandlerOptions {
   win?: Window;
   doc?: Document;
+  hostname?: string;
   throttleMs?: number;
   now?: () => number;
   alignMode?: AlignMode;
@@ -38,6 +39,7 @@ export function createSpaceKeydownHandler(
   const scroller = createSpaceScroller({
     win,
     doc,
+    hostname: options.hostname,
     alignMode: options.alignMode,
     scrollBehavior: options.scrollBehavior,
     rapidPressWindowMs: options.rapidPressWindowMs,
