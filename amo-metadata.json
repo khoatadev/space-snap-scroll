@@ -11,7 +11,7 @@
   "version": {
     "license": "MIT",
     "release_notes": {
-      "en-US": "Initial public release."
+      "en-US": "Maintenance release: removes internal development notes from the published source package. No functional changes."
     }
   }
 }
