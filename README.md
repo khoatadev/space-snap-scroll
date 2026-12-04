@@ -1,5 +1,7 @@
 # Space Snap Scroll
 
+**English** | [Tiếng Việt](README.vi.md)
+
 A lightweight Firefox & Zen Browser extension that turns `Space` and `Shift + Space` into smart post-snap scrolling, so each post or article fits cleanly inside the viewport.
 
 ## Features
