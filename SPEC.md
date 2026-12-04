@@ -23,7 +23,7 @@
 ### Non-goals (Ngoài phạm vi MVP)
 - Không tạo nút nổi (floating overlay) hay thanh công cụ chèn vào DOM của trang web.
 - Không có tính năng người dùng tự nhập CSS selector tùy chỉnh hoặc đồng bộ cloud/account.
-- Không tích hợp build/đóng gói phát hành lên Firefox AMO hay Chrome Web Store ở giai đoạn MVP (chỉ chạy qua `about:debugging` → Load Temporary Add-on trên Zen Browser).
+- Không phát hành lên Chrome Web Store hay Edge và không làm bản Firefox Android (hiện chỉ phát hành công khai cho Firefox / Zen Browser qua AMO listed).
 - Không can thiệp các phím điều hướng khác (`PageDown`, `PageUp`, mũi tên, `j`/`k`).
 
 ## 3. Luồng người dùng & Tính năng cốt lõi (User Flows & Core Features)
@@ -60,7 +60,7 @@
 
 ## 4. Tech Stack & Kiến trúc (Tech Stack & Architecture)
 ### Stack & Dependencies
-- **Runtime / Language**: TypeScript (strict mode), WebExtensions Manifest V3 (ưu tiên Firefox / Zen Browser Gecko >= 128).
+- **Runtime / Language**: TypeScript (strict mode), WebExtensions Manifest V3 (ưu tiên Firefox / Zen Browser Gecko >= 140).
 - **Framework / Libraries**: Không dùng framework UI (HTML/CSS/TypeScript thuần cho popup và content script để dung lượng siêu nhẹ và khởi chạy tức thì).
 - **Storage**: `browser.storage.local` (qua lớp wrapper tương thích `globalThis.browser ?? globalThis.chrome`) — không cần background service worker.
 - **Tooling (Test / Lint / Build)**:
@@ -79,7 +79,8 @@ space-half-scroll/
 ├── eslint.config.js
 ├── vitest.config.ts
 ├── scripts/
-│   └── build.mjs                 # Build content (IIFE) + popup + copy manifest/icons -> dist/
+│   ├── build.mjs                 # Build content (IIFE) + popup + copy manifest/icons -> dist/
+│   └── package.mjs               # Version check, build, web-ext lint/build & source archive -> web-ext-artifacts/
 ├── public/
 │   ├── manifest.json             # MV3 manifest (Firefox/Zen browser_specific_settings)
 │   └── icons/                    # Real PNG icons (16, 48, 128)
@@ -120,7 +121,8 @@ space-half-scroll/
 - `host_permissions`: `["http://*/*", "https://*/*"]`
 - `content_scripts`: `matches: ["http://*/*", "https://*/*"]`, `js: ["content.js"]`, `run_at: "document_idle"`
 - `action`: `{ "default_popup": "popup/popup.html", "default_icon": ... }`
-- `browser_specific_settings.gecko`: `{ "id": "space-snap-scroll@local.dev", "strict_min_version": "128.0" }`
+- `homepage_url`: `"https://github.com/khoatadev/space-snap-scroll"`
+- `browser_specific_settings.gecko`: `{ "id": "space-snap-scroll@khoatadev", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["none"] } }`
 - Không khai báo `background` script (giảm tiêu thụ RAM và tránh khác biệt `service_worker` vs `scripts` giữa Chrome và Firefox).
 
 ## 5. Edge Cases & Ràng buộc (Edge Cases & Constraints)

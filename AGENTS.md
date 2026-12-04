@@ -7,12 +7,14 @@
   - Sequential implementation plan: `TASKS.md`
 
 ## Tech Stack & Commands
-- **Stack**: TypeScript (strict), WebExtensions Manifest V3 (Gecko >= 128), Vite, Vitest (`jsdom`), ESLint (`typescript-eslint`), vanilla HTML/CSS popup (no UI framework, no background service worker).
+- **Stack**: TypeScript (strict), WebExtensions Manifest V3 (Gecko >= 140), Vite, Vitest (`jsdom`), ESLint (`typescript-eslint`), vanilla HTML/CSS popup (no UI framework, no background service worker).
 - **Install**: `npm install`
 - **Dev**: `npm run dev`
 - **Build**: `npm run build`
 - **Typecheck**: `npm run typecheck`
 - **Lint / Format**: `npm run lint`
+- **Extension lint**: `npm run lint:ext`
+- **Package**: `npm run package` (optional `-- --expect-version X.Y.Z`)
 - **Test**: `npm test`
 
 ## Structure & Coding Conventions
@@ -21,7 +23,7 @@
   - `src/popup/`: Lightweight MV3 popup HTML/CSS/TS for global & per-site toggles and scroll/align settings.
   - `src/shared/`: Settings types, defaults, domain normalization, and cross-browser `storage.local` wrapper.
   - `public/`: MV3 `manifest.json` and PNG icons copied into `dist/`.
-  - `scripts/`: Vite build orchestrator (`build.mjs`) emitting standalone IIFE `dist/content.js` + `dist/popup/`.
+  - `scripts/`: Vite build orchestrator (`build.mjs`) emitting standalone IIFE `dist/content.js` + `dist/popup/`, and AMO packaging pipeline (`package.mjs`).
   - `tests/`: Vitest + `jsdom` unit/DOM tests mirroring `src/` modules.
 - **Conventions**:
   - Use strict TypeScript with explicit return types on exported functions and `async`/`await` (no `.then()` chains).
@@ -37,7 +39,7 @@
 - **Commit Per Task, Never Auto-Push**: After verifying a task and updating `TASKS.md`, create a clean local Conventional Commit referencing the task ID (e.g., `feat(T01): ...`). **Never run `git push`** unless explicitly allowed by the user.
 - **One Task Per Session & Scope Discipline**: Complete strictly **one task per session** (unless the user explicitly asks to continue to another task in the same session). If a task turns out significantly larger than planned or blocked by an unexpected dependency, stop and propose splitting it vertically in `TASKS.md` rather than forcing an oversized commit.
 - **Project-Specific Rules**:
-  - **Firefox / Zen MV3 First**: Keep `manifest_version: 3` with `browser_specific_settings.gecko` (`strict_min_version: "128.0"`) and no background service worker; `dist/content.js` MUST be a self-contained IIFE bundle with zero external imports.
+  - **Firefox / Zen MV3 First**: Keep `manifest_version: 3` with `browser_specific_settings.gecko` (`strict_min_version: "140.0"`, `data_collection_permissions`) and no background service worker; `dist/content.js` MUST be a self-contained IIFE bundle with zero external imports.
   - **Real Icons Only**: Never reference non-existent icon paths in `manifest.json`; omit icon fields until actual `16`/`48`/`128` PNG files exist.
   - **Zero Page Pollution & Low Latency**: Never inject floating overlays into web pages or run continuous heavy `MutationObserver` loops; compute post geometry on-demand on keydown (`< 16ms`).
   - **Input Safety First**: Never intercept `Space` inside editable elements (including Shadow DOM), IME composition, interactive controls, or fullscreen media.

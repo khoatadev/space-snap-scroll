@@ -62,3 +62,4 @@
 
 ## Ghi chú sai lệch so với SPEC (Deviations Log)
 *(Session thực thi ghi lại tại đây nếu có thay đổi đã được user duyệt khác với `SPEC.md` ban đầu — định dạng: `- [Txx] Mô tả ngắn thay đổi & lý do`)*
+- [public-release / T01] Mở rộng phạm vi từ MVP local sang phát hành công khai listed trên AMO theo kế hoạch `.plans/public-release`: đổi gecko add-on ID sang `space-snap-scroll@khoatadev`, nâng `strict_min_version` lên `140.0` kèm `data_collection_permissions: { required: ["none"] }`, thêm devDependency `web-ext` và các script `lint:ext`, `package` (`scripts/package.mjs`).

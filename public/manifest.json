@@ -3,6 +3,7 @@
   "name": "Space Snap Scroll",
   "version": "0.1.0",
   "description": "Smart post-snap scrolling with Space and Shift+Space.",
+  "homepage_url": "https://github.com/khoatadev/space-snap-scroll",
   "permissions": ["storage", "activeTab"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "content_scripts": [
@@ -28,8 +29,11 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "space-snap-scroll@local.dev",
-      "strict_min_version": "128.0"
+      "id": "space-snap-scroll@khoatadev",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
     }
   }
 }
