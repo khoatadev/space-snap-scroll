@@ -65,4 +65,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" web-ext-artifacts/*.zip \
             --title "$GITHUB_REF_NAME" \
             --generate-notes \
-            --notes "Install from AMO (addons.mozilla.org) once the listing is approved. The attached extension zip is the unsigned build for reference; the source zip is the exact source submitted to AMO."
+            --notes "Firefox/Zen: install from AMO (addons.mozilla.org) once approved (the attached extension zip is the unsigned Firefox build, and the source zip is the exact source submitted to AMO). Chromium (Chrome, Edge, Brave, Vivaldi, Opera): download the -chromium.zip asset, unzip it, and load unpacked via chrome://extensions."

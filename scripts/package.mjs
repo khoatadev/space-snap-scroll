@@ -2,10 +2,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertChromiumManifest } from "./manifest-targets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const distDir = path.resolve(rootDir, "dist");
+const chromiumDistDir = path.resolve(rootDir, "dist-chromium");
 const artifactsDir = path.resolve(rootDir, "web-ext-artifacts");
 
 function parseArgs(argv) {
@@ -144,6 +146,28 @@ function runPackage() {
     "web-ext build",
   );
 
+  const chromiumManifestPath = path.resolve(chromiumDistDir, "manifest.json");
+  const chromiumManifest = JSON.parse(
+    readFileSync(chromiumManifestPath, "utf8"),
+  );
+  assertChromiumManifest(chromiumManifest, pkgVersion);
+
+  const chromiumZipName = `space-snap-scroll-${pkgVersion}-chromium.zip`;
+  runCommand(
+    webExtBin,
+    [
+      "build",
+      "--source-dir",
+      chromiumDistDir,
+      "--artifacts-dir",
+      artifactsDir,
+      "--filename",
+      chromiumZipName,
+      "--overwrite-dest",
+    ],
+    "web-ext build (chromium)",
+  );
+
   warnIfDirtyWorkingTree();
 
   const sourceZipName = `space-snap-scroll-${pkgVersion}-source.zip`;
@@ -155,6 +179,7 @@ function runPackage() {
   );
 
   console.log(`Created extension zip: web-ext-artifacts/${extensionZipName}`);
+  console.log(`Created Chromium zip: web-ext-artifacts/${chromiumZipName}`);
   console.log(`Created source zip: web-ext-artifacts/${sourceZipName}`);
 }
 

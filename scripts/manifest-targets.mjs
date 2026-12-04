@@ -23,3 +23,29 @@ export function toChromiumManifest(manifest) {
   result.minimum_chrome_version = CHROMIUM_MIN_VERSION;
   return result;
 }
+
+export function assertChromiumManifest(manifest, expectedVersion) {
+  if (!isPlainObject(manifest)) {
+    throw new Error(
+      "Chromium manifest check failed: manifest must be a plain object",
+    );
+  }
+  if (manifest.version !== expectedVersion) {
+    throw new Error(
+      `Chromium manifest check failed: expected version ${expectedVersion}, got ${String(manifest.version)}`,
+    );
+  }
+  if (Object.hasOwn(manifest, "browser_specific_settings")) {
+    throw new Error(
+      "Chromium manifest check failed: browser_specific_settings must be omitted",
+    );
+  }
+  if (
+    typeof manifest.minimum_chrome_version !== "string" ||
+    manifest.minimum_chrome_version.trim() === ""
+  ) {
+    throw new Error(
+      "Chromium manifest check failed: missing minimum_chrome_version",
+    );
+  }
+}

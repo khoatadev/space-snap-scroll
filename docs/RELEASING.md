@@ -11,7 +11,8 @@ npm run package    # version check, build, lint, zip (optional: -- --expect-vers
 
 Artifacts are written to `web-ext-artifacts/`:
 
-- `space-snap-scroll-<version>.zip` — built extension
+- `space-snap-scroll-<version>.zip` — built Firefox extension
+- `space-snap-scroll-<version>-chromium.zip` — built Chromium extension
 - `space-snap-scroll-<version>-source.zip` — source archive from committed `HEAD` (`git archive`)
 
 ## Release steps
@@ -31,7 +32,8 @@ Artifacts are written to `web-ext-artifacts/`:
    git push origin master vX.Y.Z
    ```
 
-4. The `Release` workflow verifies, packages (`npm run package -- --expect-version X.Y.Z`), submits the build plus source zip to AMO with `amo-metadata.json`, and creates a GitHub Release with both zips. It does not wait for Mozilla review (`--approval-timeout 0`).
+4. The `Release` workflow verifies, packages (`npm run package -- --expect-version X.Y.Z`), submits the Firefox build plus source zip to AMO with `amo-metadata.json`, and creates a GitHub Release with all three zips. It does not wait for Mozilla review (`--approval-timeout 0`).
+5. Chrome Web Store publishing is manual and optional — upload `space-snap-scroll-<version>-chromium.zip` in the Chrome Web Store Developer Dashboard if desired.
 
 ## Troubleshooting
 

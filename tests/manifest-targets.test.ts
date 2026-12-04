@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CHROMIUM_MIN_VERSION,
+  assertChromiumManifest,
   toChromiumManifest,
 } from "../scripts/manifest-targets.mjs";
 
@@ -107,5 +108,64 @@ describe("public/manifest.json contract", () => {
     expect(chromium.minimum_chrome_version).toBe("120");
     expect(chromium.version).toBe(manifest.version);
     expect("background" in chromium).toBe(false);
+  });
+});
+
+describe("assertChromiumManifest", () => {
+  it("passes for a valid Chromium manifest matching the expected version", () => {
+    const manifest = {
+      manifest_version: 3,
+      name: "Space Snap Scroll",
+      version: "0.1.1",
+      minimum_chrome_version: "120",
+    };
+
+    expect(() => assertChromiumManifest(manifest, "0.1.1")).not.toThrow();
+  });
+
+  it("throws when version does not match expectedVersion", () => {
+    const manifest = {
+      version: "9.9.9",
+      minimum_chrome_version: "120",
+    };
+
+    expect(() => assertChromiumManifest(manifest, "0.1.1")).toThrow(
+      /Chromium manifest check failed:/,
+    );
+  });
+
+  it("throws when browser_specific_settings is present", () => {
+    const manifest = {
+      version: "0.1.1",
+      minimum_chrome_version: "120",
+      browser_specific_settings: {
+        gecko: { id: "space-snap-scroll@khoatadev" },
+      },
+    };
+
+    expect(() => assertChromiumManifest(manifest, "0.1.1")).toThrow(
+      /Chromium manifest check failed:/,
+    );
+  });
+
+  it("throws when minimum_chrome_version is missing or blank", () => {
+    const missing = { version: "0.1.1" };
+    const blank = { version: "0.1.1", minimum_chrome_version: "  " };
+
+    expect(() => assertChromiumManifest(missing, "0.1.1")).toThrow(
+      /Chromium manifest check failed:/,
+    );
+    expect(() => assertChromiumManifest(blank, "0.1.1")).toThrow(
+      /Chromium manifest check failed:/,
+    );
+  });
+
+  it("throws when manifest is not a plain object", () => {
+    expect(() =>
+      assertChromiumManifest(
+        null as unknown as Record<string, unknown>,
+        "0.1.1",
+      ),
+    ).toThrow(/Chromium manifest check failed:/);
   });
 });
