@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-chromium/
 web-ext-artifacts/
 .vite/
 coverage/

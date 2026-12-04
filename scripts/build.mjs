@@ -1,13 +1,55 @@
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
+import { toChromiumManifest } from "./manifest-targets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const distDir = path.resolve(rootDir, "dist");
+const chromiumDistDir = path.resolve(rootDir, "dist-chromium");
 const publicDir = path.resolve(rootDir, "public");
+const sourceManifestPath = path.resolve(publicDir, "manifest.json");
 const isWatch = process.argv.includes("--watch");
+
+function buildChromiumTarget() {
+  let rawManifest;
+  try {
+    rawManifest = readFileSync(sourceManifestPath, "utf8");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Failed to read source manifest (${sourceManifestPath}): ${message}`,
+    );
+  }
+
+  let parsedManifest;
+  try {
+    parsedManifest = JSON.parse(rawManifest);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Failed to parse source manifest (${sourceManifestPath}): ${message}`,
+    );
+  }
+
+  const chromiumManifest = toChromiumManifest(parsedManifest);
+
+  rmSync(chromiumDistDir, { recursive: true, force: true });
+  cpSync(distDir, chromiumDistDir, { recursive: true });
+  writeFileSync(
+    path.resolve(chromiumDistDir, "manifest.json"),
+    `${JSON.stringify(chromiumManifest, null, 2)}\n`,
+    "utf8",
+  );
+}
 
 async function runBuild() {
   rmSync(distDir, { recursive: true, force: true });
@@ -70,6 +112,10 @@ async function runBuild() {
       },
     },
   });
+
+  if (!isWatch) {
+    buildChromiumTarget();
+  }
 }
 
 try {
