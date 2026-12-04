@@ -1,0 +1,17 @@
+{
+  "categories": {
+    "firefox": ["other"]
+  },
+  "name": {
+    "en-US": "Space Snap Scroll"
+  },
+  "summary": {
+    "en-US": "Smart post-snap scrolling: Space and Shift+Space align each post or article in the viewport."
+  },
+  "version": {
+    "license": "MIT",
+    "release_notes": {
+      "en-US": "Initial public release."
+    }
+  }
+}
