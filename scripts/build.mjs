@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
@@ -29,6 +29,39 @@ async function runBuild() {
         name: "SpaceSnapScrollContent",
         formats: ["iife"],
         fileName: () => "content.js",
+      },
+      rollupOptions: {
+        output: {
+          inlineDynamicImports: true,
+        },
+      },
+    },
+  });
+
+  const popupDist = path.resolve(distDir, "popup");
+  mkdirSync(popupDist, { recursive: true });
+  for (const file of ["popup.html", "popup.css"]) {
+    copyFileSync(
+      path.resolve(rootDir, "src/popup", file),
+      path.resolve(popupDist, file),
+    );
+  }
+
+  await build({
+    configFile: false,
+    root: rootDir,
+    publicDir: false,
+    build: {
+      outDir: popupDist,
+      emptyOutDir: false,
+      sourcemap: false,
+      minify: isWatch ? false : "esbuild",
+      watch: isWatch ? {} : null,
+      lib: {
+        entry: path.resolve(rootDir, "src/popup/popup.ts"),
+        name: "SpaceSnapScrollPopup",
+        formats: ["iife"],
+        fileName: () => "popup.js",
       },
       rollupOptions: {
         output: {

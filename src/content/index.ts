@@ -3,6 +3,13 @@ import {
   createRepeatThrottle,
   shouldInterceptSpace,
 } from "./guard";
+import { createDefaultSettings } from "../shared/defaults";
+import {
+  isScrollingActive,
+  readSettings,
+  watchSettings,
+} from "../shared/storage";
+import type { ExtensionSettings } from "../shared/types";
 import {
   type AlignMode,
   type ScrollBehaviorMode,
@@ -21,6 +28,8 @@ export interface SpaceHandlerOptions {
   alignMode?: AlignMode;
   scrollBehavior?: ScrollBehaviorMode;
   rapidPressWindowMs?: number;
+  /** Live settings source; when omitted the handler is always active with the given options. */
+  getSettings?: () => ExtensionSettings;
 }
 
 /**
@@ -36,7 +45,8 @@ export function createSpaceKeydownHandler(
     options.throttleMs ?? REPEAT_THROTTLE_MS,
   );
   const now = options.now ?? ((): number => Date.now());
-  const scroller = createSpaceScroller({
+  const hostname = options.hostname ?? win.location.hostname;
+  let scroller = createSpaceScroller({
     win,
     doc,
     hostname: options.hostname,
@@ -45,8 +55,38 @@ export function createSpaceKeydownHandler(
     rapidPressWindowMs: options.rapidPressWindowMs,
     now,
   });
+  let appliedAlign: AlignMode | undefined = options.alignMode;
+  let appliedBehavior: ScrollBehaviorMode | undefined = options.scrollBehavior;
+
+  const syncScroller = (settings: ExtensionSettings): void => {
+    if (
+      settings.alignMode === appliedAlign &&
+      settings.scrollBehavior === appliedBehavior
+    ) {
+      return;
+    }
+    appliedAlign = settings.alignMode;
+    appliedBehavior = settings.scrollBehavior;
+    scroller = createSpaceScroller({
+      win,
+      doc,
+      hostname: options.hostname,
+      alignMode: settings.alignMode,
+      scrollBehavior: settings.scrollBehavior,
+      rapidPressWindowMs: options.rapidPressWindowMs,
+      now,
+    });
+  };
 
   return (event: KeyboardEvent): void => {
+    const settings = options.getSettings?.();
+    if (settings !== undefined) {
+      if (!isScrollingActive(settings, hostname)) {
+        return;
+      }
+      syncScroller(settings);
+    }
+
     if (!shouldInterceptSpace(event, doc)) {
       return;
     }
@@ -69,8 +109,9 @@ export function createSpaceKeydownHandler(
 export function attachSpaceScrollListener(
   win: Window = window,
   doc: Document = document,
+  getSettings?: () => ExtensionSettings,
 ): () => void {
-  const handler = createSpaceKeydownHandler({ win, doc });
+  const handler = createSpaceKeydownHandler({ win, doc, getSettings });
   win.addEventListener("keydown", handler, { capture: false });
 
   return (): void => {
@@ -78,7 +119,7 @@ export function attachSpaceScrollListener(
   };
 }
 
-function bootstrapContentScript(): void {
+async function bootstrapContentScript(): Promise<void> {
   if ("__vitest_worker__" in globalThis) {
     return;
   }
@@ -93,7 +134,14 @@ function bootstrapContentScript(): void {
   }
 
   flaggedWindow[LISTENER_ATTACHED_KEY] = true;
-  attachSpaceScrollListener(window, document);
+  // Load stored settings before attaching so disabled domains never get hijacked;
+  // later changes sync live without reload.
+  let current: ExtensionSettings = createDefaultSettings();
+  watchSettings((next) => {
+    current = next;
+  });
+  current = await readSettings();
+  attachSpaceScrollListener(window, document, () => current);
 }
 
-bootstrapContentScript();
+void bootstrapContentScript();
