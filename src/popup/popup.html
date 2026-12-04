@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Space Snap Scroll</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="popup__header">
+        <h1>Space Snap Scroll</h1>
+      </header>
+
+      <label class="row">
+        <span>Bật toàn cục</span>
+        <input id="enabled" type="checkbox" role="switch" />
+      </label>
+
+      <label class="row">
+        <span id="domain-label">Bật cho trang này</span>
+        <input id="domain-enabled" type="checkbox" role="switch" />
+      </label>
+      <p id="domain-note" class="note" hidden></p>
+
+      <fieldset class="group">
+        <legend>Kiểu cuộn</legend>
+        <label><input type="radio" name="scrollBehavior" value="smooth" /> Mượt</label>
+        <label><input type="radio" name="scrollBehavior" value="instant" /> Tức thì</label>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>Kiểu căn</legend>
+        <label><input type="radio" name="alignMode" value="center" /> Giữa</label>
+        <label><input type="radio" name="alignMode" value="top" /> Trên</label>
+      </fieldset>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

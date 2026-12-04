@@ -44,7 +44,7 @@
     - Unit/DOM tests trong `tests/adapters.test.ts` (khớp selector Facebook/X/Reddit/Threads/LinkedIn, lọc comment lồng, fallback từ adapter sang generic, cuộn nested scrollable container) pass.
     - Chạy `npm run typecheck && npm run lint && npm test && npm run build` pass không lỗi.
 
-### [ ] T04 — Lưu cấu hình (`storage.local`), Danh sách tắt mặc định & Popup UI Live
+### [x] T04 — Lưu cấu hình (`storage.local`), Danh sách tắt mặc định & Popup UI Live
 - **Mô tả lát cắt**: Xây dựng tầng cài đặt `src/shared/types.ts`, `src/shared/defaults.ts` (mặc định tắt sẵn cho `youtube.com`, `youtu.be`, `netflix.com`, `docs.google.com`, `figma.com`, `twitch.tv`, `open.spotify.com`), `src/shared/webext.ts` và `src/shared/storage.ts` (đọc/ghi `storage.local`, chuẩn hóa domain + khớp subdomain, lắng nghe `storage.onChanged`); tạo Popup UI thuần gọn nhẹ `src/popup/{popup.html,popup.css,popup.ts}` (Bật/Tắt toàn cục, Bật/Tắt domain hiện tại, chọn cuộn `Mượt`/`Tức thì`, chọn căn `Giữa`/`Trên`, xử lý gọn trang hệ thống `about:*`); thêm icon PNG thật (`16`, `48`, `128`) vào `public/icons/`, cập nhật `public/manifest.json` (`permissions: ["storage", "activeTab"]`, `action.default_popup`, `icons`) và `scripts/build.mjs` (build popup + copy icons), đồng bộ live vào `src/content/index.ts` kèm `tests/storage.test.ts`.
 - **Depends on**: T03
 - **Files (~11 code/test files — trong đó `types.ts`, `defaults.ts`, `webext.ts` là file nhỏ < 20 dòng — + 3 icon PNGs)**: `src/shared/types.ts`, `src/shared/defaults.ts`, `src/shared/webext.ts`, `src/shared/storage.ts`, `src/popup/popup.html`, `src/popup/popup.css`, `src/popup/popup.ts`, `public/manifest.json`, `scripts/build.mjs`, `src/content/index.ts`, `tests/storage.test.ts`, `public/icons/icon-{16,48,128}.png`
