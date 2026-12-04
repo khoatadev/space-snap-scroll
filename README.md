@@ -103,6 +103,44 @@ npm run package      # Version check, build, web-ext lint, and zip packaging
 
 - **Target runtime**: Firefox / Zen Browser (`gecko.strict_min_version: "140.0"`, Manifest V3).
 
+## Releasing
+
+Releases are published to AMO (listed channel) and GitHub Releases by pushing a `vX.Y.Z` tag.
+
+1. **One-time setup**: create API credentials at the [AMO Developer Hub](https://addons.mozilla.org/developers/addon/api/key/) (*Tools → Manage API Keys*), then store them as repository secrets:
+
+   ```bash
+   gh secret set AMO_JWT_ISSUER
+   gh secret set AMO_JWT_SECRET
+   ```
+
+   (paste each value when prompted; never commit them).
+2. **Bump the version** in both `package.json` and `public/manifest.json` (they must match), then commit.
+3. **Tag and push** (the tag must equal the version with a `v` prefix):
+
+   ```bash
+   git tag vX.Y.Z
+   git push origin master vX.Y.Z
+   ```
+
+4. The `Release` workflow verifies, packages (`npm run package -- --expect-version X.Y.Z`), submits the build plus source zip to AMO with `amo-metadata.json`, and creates a GitHub Release with both zips. The AMO listing then waits for Mozilla review (`--approval-timeout 0`, the workflow does not block on it).
+
+### Troubleshooting
+
+- **Version already exists on AMO / AMO rejects the submission**: AMO never accepts a duplicate version. Bump the version, commit, and tag again.
+- **Version mismatch**: the workflow stops before signing if the tag, `package.json` and `manifest.json` versions differ.
+- **Metadata rejected on the first submission** (e.g. category or license): fix `amo-metadata.json`, then delete and recreate the tag:
+
+  ```bash
+  git tag -d vX.Y.Z
+  git push origin :refs/tags/vX.Y.Z
+  git tag vX.Y.Z
+  git push origin vX.Y.Z
+  ```
+
+  If the failed run already created a GitHub Release, delete it first: `gh release delete vX.Y.Z --yes`.
+- **Add-on ID** `space-snap-scroll@khoatadev` is permanent after the first AMO submission; never change it.
+
 ## License
 
 MIT License — see [LICENSE](LICENSE).
