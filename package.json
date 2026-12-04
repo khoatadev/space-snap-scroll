@@ -2,6 +2,15 @@
   "name": "space-snap-scroll",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/khoatadev/space-snap-scroll.git"
+  },
+  "homepage": "https://github.com/khoatadev/space-snap-scroll",
+  "bugs": {
+    "url": "https://github.com/khoatadev/space-snap-scroll/issues"
+  },
   "type": "module",
   "scripts": {
     "dev": "node scripts/build.mjs --watch",
