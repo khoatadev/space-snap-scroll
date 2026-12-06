@@ -2,7 +2,7 @@
 
 [English](README.md) | **Tiếng Việt**
 
-Extension gọn nhẹ cho Firefox & Zen Browser giúp biến phím `Space` và `Shift + Space` thành thao tác cuộn căn chỉnh theo từng bài viết, để mỗi bài viết hoặc tin tức hiển thị trọn vẹn trong khung nhìn.
+Extension gọn nhẹ cho Firefox, Zen và các trình duyệt nhân Chromium (Chrome, Edge, Brave, Vivaldi, Opera) giúp biến phím `Space` và `Shift + Space` thành thao tác cuộn căn chỉnh theo từng bài viết, để mỗi bài viết hoặc tin tức hiển thị trọn vẹn trong khung nhìn.
 
 ## Tính năng
 
@@ -14,9 +14,10 @@ Extension gọn nhẹ cho Firefox & Zen Browser giúp biến phím `Space` và `
 
 ## Cài đặt
 
-Yêu cầu Firefox hoặc Zen Browser 140+.
+- **Firefox / Zen Browser 140+**: cài từ [Mozilla Add-ons](https://addons.mozilla.org/firefox/addon/space-snap-scroll/).
+- **Chromium 120+ (Chrome, Edge, Brave, Vivaldi, Opera)**: tải `space-snap-scroll-<version>-chromium.zip` từ [GitHub Releases](https://github.com/khoatadev/space-snap-scroll/releases), giải nén, mở `chrome://extensions`, bật **Developer mode**, nhấp **Load unpacked** và chọn thư mục vừa giải nén.
 
-- [Space Snap Scroll trên Mozilla Add-ons](https://addons.mozilla.org/firefox/addon/space-snap-scroll/) *(đang chờ xét duyệt)*
+Tải lại các tab đang mở sau khi cài đặt hoặc cập nhật extension.
 
 ## Sử dụng
 
@@ -26,7 +27,9 @@ Yêu cầu Firefox hoặc Zen Browser 140+.
 
 Mặc định tắt trên `youtube.com`, `youtu.be`, `netflix.com`, `docs.google.com`, `figma.com`, `twitch.tv` và `open.spotify.com`. Bạn có thể bật lại bất kỳ trang nào từ popup của extension.
 
-**Không cuộn được?** Mở `about:addons` → Space Snap Scroll → Permissions, rồi bật *Access your data for all websites* (Cho phép truy cập dữ liệu của bạn cho mọi trang web).
+**Không cuộn được?**
+- Firefox / Zen: mở `about:addons` → Space Snap Scroll → Permissions, rồi bật *Access your data for all websites* (Cho phép truy cập dữ liệu của bạn cho mọi trang web).
+- Chromium: mở `chrome://extensions` → Space Snap Scroll → **Details** → **Site access** → *On all sites*.
 
 ## Quyền riêng tư
 
@@ -38,14 +41,16 @@ Yêu cầu Node.js 24+.
 
 ```bash
 npm ci
-npm run dev        # watch build -> dist/
+npm run dev        # Firefox watch build -> dist/
 npm test           # unit tests
 npm run lint
 npm run typecheck
-npm run build      # production build -> dist/
+npm run build      # production builds -> dist/ and dist-chromium/
 ```
 
-Để thử bản build, mở `about:debugging#/runtime/this-firefox`, nhấp **Load Temporary Add-on...** và chọn `dist/manifest.json`.
+Để thử bản build:
+- Firefox / Zen: mở `about:debugging#/runtime/this-firefox`, nhấp **Load Temporary Add-on...** và chọn `dist/manifest.json`.
+- Chromium: mở `chrome://extensions`, bật **Developer mode**, nhấp **Load unpacked** và chọn `dist-chromium/`.
 
 Dành cho maintainer: xem [docs/RELEASING.md](docs/RELEASING.md).
 

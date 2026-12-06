@@ -2,7 +2,7 @@
 
 **English** | [Tiếng Việt](README.vi.md)
 
-A lightweight Firefox & Zen Browser extension that turns `Space` and `Shift + Space` into smart post-snap scrolling, so each post or article fits cleanly inside the viewport.
+A lightweight extension for Firefox, Zen, and Chromium browsers (Chrome, Edge, Brave, Vivaldi, Opera) that turns `Space` and `Shift + Space` into smart post-snap scrolling, so each post or article fits cleanly inside the viewport.
 
 ## Features
 
@@ -14,9 +14,10 @@ A lightweight Firefox & Zen Browser extension that turns `Space` and `Shift + Sp
 
 ## Install
 
-Requires Firefox or Zen Browser 140+.
+- **Firefox / Zen Browser 140+**: install from [Mozilla Add-ons](https://addons.mozilla.org/firefox/addon/space-snap-scroll/).
+- **Chromium 120+ (Chrome, Edge, Brave, Vivaldi, Opera)**: download `space-snap-scroll-<version>-chromium.zip` from [GitHub Releases](https://github.com/khoatadev/space-snap-scroll/releases), unzip it, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 
-- [Space Snap Scroll on Mozilla Add-ons](https://addons.mozilla.org/firefox/addon/space-snap-scroll/) *(pending review)*
+Reload already-open tabs after installing or updating the extension.
 
 ## Usage
 
@@ -26,7 +27,9 @@ Requires Firefox or Zen Browser 140+.
 
 Disabled by default on `youtube.com`, `youtu.be`, `netflix.com`, `docs.google.com`, `figma.com`, `twitch.tv`, and `open.spotify.com`. You can re-enable any of them from the popup.
 
-**Not scrolling?** Open `about:addons` → Space Snap Scroll → Permissions, and turn on *Access your data for all websites*.
+**Not scrolling?**
+- Firefox / Zen: open `about:addons` → Space Snap Scroll → Permissions, and turn on *Access your data for all websites*.
+- Chromium: open `chrome://extensions` → Space Snap Scroll → **Details** → **Site access** → *On all sites*.
 
 ## Privacy
 
@@ -38,14 +41,16 @@ Requires Node.js 24+.
 
 ```bash
 npm ci
-npm run dev        # watch build -> dist/
+npm run dev        # Firefox watch build -> dist/
 npm test           # unit tests
 npm run lint
 npm run typecheck
-npm run build      # production build -> dist/
+npm run build      # production builds -> dist/ and dist-chromium/
 ```
 
-To try a build, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and select `dist/manifest.json`.
+To try a build:
+- Firefox / Zen: open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and select `dist/manifest.json`.
+- Chromium: open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select `dist-chromium/`.
 
 Maintainers: see [docs/RELEASING.md](docs/RELEASING.md).
 
