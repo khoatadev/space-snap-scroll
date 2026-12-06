@@ -11,7 +11,7 @@
   "version": {
     "license": "MIT",
     "release_notes": {
-      "en-US": "Maintenance release: removes internal development notes from the published source package. No functional changes."
+      "en-US": "Adds a Chromium build distributed via GitHub Releases. No functional changes for Firefox."
     }
   }
 }
